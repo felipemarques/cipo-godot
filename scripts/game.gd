@@ -88,15 +88,7 @@ func _ready() -> void:
 	if OS.has_feature("mobile"):
 		# phones have tiny pixels: scale the whole interface
 		get_tree().root.content_scale_factor = clampf(DisplayServer.screen_get_dpi() / 160.0 * 0.75, 1.0, 3.0)
-	Player.WALK = walk_speed
-	Player.JOG = jog_speed
-	Player.SPRINT = sprint_speed
-	Player.JUMP = jump_speed
-	Player.PUMP = swing_push
-	Player.MAX_SWING = max_swing_speed
-	Player.GRAB_KEY = grab_reach
-	Player.CLIMB_UP = climb_up_speed
-	Player.CLIMB_DOWN = climb_down_speed
+	_tunables()
 	base = {fog = env.fog_density, fog_height = env.fog_height_density, volumetric = env.volumetric_fog_density,
 		scatter = env.fog_sun_scatter, rays = sun.light_volumetric_fog_energy}
 	_setup_input()
@@ -275,9 +267,24 @@ func spawn() -> void:
 	vines.reset()
 
 
+## the Inspector's values for the hunter; read every frame, so they can be changed while the game
+## runs (Scene → Remote → Game)
+func _tunables() -> void:
+	Player.WALK = walk_speed
+	Player.JOG = jog_speed
+	Player.SPRINT = sprint_speed
+	Player.JUMP = jump_speed
+	Player.PUMP = swing_push
+	Player.MAX_SWING = max_swing_speed
+	Player.GRAB_KEY = grab_reach
+	Player.CLIMB_UP = climb_up_speed
+	Player.CLIMB_DOWN = climb_down_speed
+
+
 func _process(delta: float) -> void:
 	if not ready_to_play or driven:
 		return
+	_tunables()
 	_adapt(delta)
 	step(minf(delta, 0.1), _read_input() if playing else _no_input())
 
