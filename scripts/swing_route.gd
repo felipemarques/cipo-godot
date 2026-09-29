@@ -1,3 +1,4 @@
+@tool
 class_name SwingRoute
 extends RefCounted
 
@@ -7,17 +8,14 @@ extends RefCounted
 ## ballistic arc (leave at the release angle, catch the next one at the bottom of its arc), so the
 ## spacing follows from the swing numbers and the heading turns 2π/N at every vine.
 ##
-## The trails (added by plan_trails, once the terrain exists): four tree houses out in the forest,
-## joined to each other by arcs of lianas and to the ring by a short spoke each. The first vine of a
+## The trails (added by plan_trails, once the terrain exists): tree houses out in the forest (four by
+## default), joined to each other by arcs of lianas and to the ring by a short spoke each. The first vine of a
 ## trail hangs from the house's own tree, within reach of the edge of its deck.
 ##
 ## Anchors 0..count-1 are the ring; the trails follow. `along` is the direction of travel at each
 ## anchor; `host` is the house whose tree holds it (-1: a tree of its own).
 
 const G := 9.81
-const TRAIL_SPACING := 23.0
-const HOUSE_RADIUS := 188.0 # from the centre of the ring
-const DECK_HEIGHT := 19.0 # above the ground
 const DECK_R := 4.6
 const HOLE := 1.0 # the gap around the trunk where one climbs through
 const REACH := 5.2 # first vine of a trail, from the trunk's axis: just past the deck's edge
@@ -27,6 +25,12 @@ var radius := 12.5
 var release_angle := deg_to_rad(40.0)
 var release_speed := 11.5
 var anchor_height := 37.0
+# the tree houses (set before plan_trails)
+var house_count := 4
+var house_distance := 188.0 # from the centre of the ring
+var deck_height := 19.0 # above the ground
+var trail_spacing := 23.0
+var arc_count := 0 # trails 0..arc_count-1 join neighbouring houses; the spokes follow
 
 var spacing := 0.0
 var turn := 0.0
@@ -75,13 +79,13 @@ static func dir(h: float) -> Vector3:
 func plan_trails() -> void:
 	if not houses.is_empty():
 		return
-	for i in 4:
-		var base_ang := PI / 4.0 + i * PI / 2.0 + 0.3
+	for i in house_count:
+		var base_ang := PI / 4.0 + i * TAU / house_count + 0.3
 		var spot = null
 		# a dry, level spot well away from the river, as near the planned bearing as possible
 		for tries in 60:
 			var ang := base_ang + (tries % 2 * 2 - 1) * (tries / 2) * 0.03
-			var rr := HOUSE_RADIUS + (tries % 5) * 4.0
+			var rr := house_distance + (tries % 5) * 4.0
 			var x := sin(ang) * rr
 			var z := cos(ang) * rr
 			var g := Terrain.height(x, z)
@@ -90,13 +94,14 @@ func plan_trails() -> void:
 				spot = Vector2(x, z)
 				break
 		if spot == null:
-			spot = Vector2(sin(base_ang), cos(base_ang)) * HOUSE_RADIUS
+			spot = Vector2(sin(base_ang), cos(base_ang)) * house_distance
 		var g := Terrain.height(spot.x, spot.y)
-		var house := {x = spot.x, z = spot.y, ground = g, deck = g + DECK_HEIGHT, r_base = 0.8, trunk_len = 38.0, index = i}
+		var house := {x = spot.x, z = spot.y, ground = g, deck = g + deck_height, r_base = 0.8, trunk_len = maxf(38.0, deck_height + 16.0), index = i}
 		house.hole_r = house_radius(house, house.deck) + HOLE
 		houses.append(house)
-	# arcs between neighbouring houses, around the outside of the ring
-	for i in houses.size():
+	# arcs between neighbouring houses, around the outside of the ring (two houses: just the one)
+	arc_count = houses.size() if houses.size() >= 3 else (1 if houses.size() == 2 else 0)
+	for i in arc_count:
 		var a: Dictionary = houses[i]
 		var b: Dictionary = houses[(i + 1) % houses.size()]
 		_trail_arc(i, (i + 1) % houses.size(), a, b)
@@ -145,7 +150,7 @@ func _trail_arc(i: int, j: int, a: Dictionary, b: Dictionary) -> void:
 	var first_dir: Vector2 = (point.call(0.04) - ca).normalized()
 	var p0 := ca + first_dir * REACH
 	list.append(_add(Vector3(p0.x, anchor_height, p0.y), Vector3(first_dir.x, 0, first_dir.y), i))
-	var n := maxi(1, int(round((arc_len - 2.0 * REACH) / TRAIL_SPACING)))
+	var n := maxi(1, int(round((arc_len - 2.0 * REACH) / trail_spacing)))
 	for k in range(1, n):
 		var t := float(k) / n
 		var p: Vector2 = point.call(t)
@@ -163,7 +168,7 @@ func _trail_line(i: int, from: Vector2, to: Vector2, ring_k: int) -> void:
 	var list := []
 	var p0 := from + d * REACH
 	list.append(_add(Vector3(p0.x, anchor_height, p0.y), Vector3(d.x, 0, d.y), i))
-	var n := maxi(1, int(round((length - REACH) / TRAIL_SPACING)))
+	var n := maxi(1, int(round((length - REACH) / trail_spacing)))
 	for k in range(1, n):
 		var p := p0 + d * (k * (length - REACH) / n)
 		list.append(_add(Vector3(p.x, anchor_height, p.y), Vector3(d.x, 0, d.y), -1))

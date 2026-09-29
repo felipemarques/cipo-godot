@@ -18,7 +18,7 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 	var env: Environment = game.env
 	var sun: DirectionalLight3D = game.sun
-	var forest: Node3D = game.get_node("Forest")
+	var forest: Node3D = game.world.generated.get_node("Forest")
 	# each case switches one thing off, measured against everything on
 	var only := func(kind: String, shadows_only := false):
 		for n in forest.get_children():
@@ -33,8 +33,8 @@ func _ready() -> void:
 		env.volumetric_fog_enabled = true
 		env.ssao_enabled = true
 		sun.shadow_enabled = true
-		game.get_node("River").visible = true
-		game.get_node("Terrain").visible = true
+		game.world.generated.get_node("River").visible = true
+		game.world.generated.get_node("Terrain").visible = true
 	var cases := [
 		["everything", func(): all_on.call()],
 		["half resolution", func():
@@ -50,8 +50,8 @@ func _ready() -> void:
 		["- far leaves", func(): only.call("far")],
 		["- shadow proxies", func(): only.call("far", true)],
 		["- plants", func(): only.call("under")],
-		["- river", func(): game.get_node("River").visible = false],
-		["- terrain", func(): game.get_node("Terrain").visible = false],
+		["- river", func(): game.world.generated.get_node("River").visible = false],
+		["- terrain", func(): game.world.generated.get_node("Terrain").visible = false],
 	]
 	for c in cases:
 		all_on.call()

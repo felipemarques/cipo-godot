@@ -61,9 +61,9 @@ func set_count(level: int) -> void:
 		var k: int = posmod(start + offsets[i % offsets.size()], route.count)
 		_add("swing", LOOKS[look_i % LOOKS.size()], {list = ring, start = k})
 		look_i += 1
-	if plan.outer > 0 and route.trails.size() >= 4:
+	if plan.outer > 0 and route.arc_count >= 3:
 		var loop := []
-		for t in 4:
+		for t in route.arc_count:
 			loop.append_array(route.trails[t])
 		var after := {}
 		for i in loop.size():

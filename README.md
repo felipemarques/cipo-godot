@@ -12,6 +12,29 @@ Tudo é gerado por código, sem nenhum asset externo: o terreno com o rio, a flo
 
 Para abrir no editor, acrescente `-e`. Para testar o perfil de celular no PC, acrescente `-- --mobile` no fim.
 
+## Editando no Godot
+
+Para abrir no editor:
+
+```bash
+~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 -e --path /mnt/MyDocuments/WORKSPACES/GAMES/cipo/godot
+```
+
+Abra o `main.tscn`. O mundo é gerado por código, mas também dentro do editor: depois de uns segundos, a janela 3D mostra o terreno, o rio, a floresta, as casas, os cipós e o caçador parado no ponto de partida.
+
+| Nó | O que dá para mexer no Inspector |
+|---|---|
+| **Game** | Velocidades de andar, trotar e correr; força do pulo; força do balanço e velocidade máxima no cipó; alcance das mãos; velocidade de escalada |
+| **WorldEnvironment** | O céu (PhysicalSky), a neblina, a neblina volumétrica, o bloom, o SSAO, a exposição automática |
+| **Sun** | A hora do dia (o sol se move e muda de cor na hora) e a força da luz ao meio-dia |
+| **World** | A semente da floresta, quantas casas, a altura das plataformas, a distância das casas, o espaço entre os cipós das trilhas e o botão **Gerar de novo** (use depois de mudar esses valores) |
+| **Camera** | A câmera do jogo; o botão Prévia mostra a vista do começo |
+| **Inicio** | Marca o ponto de partida: selecione e aperte F para ir até lá na janela 3D |
+
+- O que o World gera não fica salvo na cena: é refeito a cada vez que a cena abre, e por isso não aparece na árvore de nós.
+- Os valores de neblina e raios de sol da cena são a base: o menu do jogo multiplica por eles.
+- Para desligar a geração no editor (por exemplo, para abrir a cena mais rápido), desmarque World → Editor → Preview In Editor.
+
 ## Casas na árvore e trilhas
 
 Quatro casas na árvore ficam na mata, fora do anel. Cada uma tem:
@@ -113,7 +136,10 @@ A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e 
 
 | Arquivo | O que faz |
 |---|---|
-| `scripts/game.gd` | Monta o mundo, ambiente e luz, câmera no estilo GTA, entrada, HUD, recordes e resolução dinâmica; aplica as configurações |
+| `main.tscn` | A cena: Game, WorldEnvironment, Sun, World, Camera e Inicio |
+| `scripts/game.gd` | O jogo: caçador, câmera no estilo GTA, entrada, HUD, menu, recordes e resolução dinâmica; aplica as configurações |
+| `scripts/world.gd` | Gera o mundo (também no editor): terreno, rio, floresta, casas, cipós |
+| `scripts/sky_clock.gd` | O sol pela hora do dia |
 | `scripts/settings.gd` | Configurações, predefinições de qualidade, salvar e carregar |
 | `scripts/menu.gd` | O menu de pausa |
 | `scripts/jungle.gd` | O som da floresta, sintetizado ao carregar (insetos, pássaros, vento, cipó, respingos, passos) |

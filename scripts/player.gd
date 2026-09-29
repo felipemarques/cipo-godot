@@ -16,24 +16,25 @@ extends RefCounted
 
 const G := 9.81
 const FEET := 0.95 # pelvis above the soles
-# on foot: three gears, like a third-person action game
-const WALK := 1.8
-const JOG := 4.3
-const SPRINT := 7.6
-const JUMP := 5.2
+# on foot: three gears, like a third-person action game (the Game node's Inspector can change the
+# speeds, the jump, the swing and the climbing)
+static var WALK := 1.8
+static var JOG := 4.3
+static var SPRINT := 7.6
+static var JUMP := 5.2
 const ACCEL := 10.0
 const BRAKE := 14.0
 const COYOTE := 0.12
 const BUFFER := 0.15
 const ROLL_TIME := 0.72
-const PUMP := 6.0 # tangential push on a vine (m/s²)
-const MAX_SWING := 19.0
+static var PUMP := 6.0 # tangential push on a vine (m/s²)
+static var MAX_SWING := 19.0
 const GRAB_AIR := 0.9
-const GRAB_KEY := 2.0
+static var GRAB_KEY := 2.0
 const FLIP := 4.6 # somersault rate laid out (rad/s); tucked it is 2.4 times faster
 const TWIST := 7.5
-const CLIMB_UP := 2.0
-const CLIMB_DOWN := 2.8
+static var CLIMB_UP := 2.0
+static var CLIMB_DOWN := 2.8
 const CLIMB_OFF := 0.42 # pelvis out from the bark
 
 var vines: Vines

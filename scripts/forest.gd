@@ -1,3 +1,4 @@
+@tool
 class_name Forest
 extends RefCounted
 
@@ -26,7 +27,7 @@ const FAR_BLOCK := 200.0
 const CANOPY_RES := 128
 const CANOPY_TOP := 30.0
 
-var rand := Rng.new(20240917)
+var rand: Rng
 var route: SwingRoute
 var quality: Dictionary
 var mats: Dictionary
@@ -58,7 +59,8 @@ var _segs := {} # trail segments by 40 m cell, each registered wherever it could
 const SEG_CELL := 40.0
 
 
-func _init(route_: SwingRoute, quality_: Dictionary, mats_: Dictionary) -> void:
+func _init(route_: SwingRoute, quality_: Dictionary, mats_: Dictionary, seed_value := 20240917) -> void:
+	rand = Rng.new(seed_value)
 	route = route_
 	quality = quality_
 	mats = mats_

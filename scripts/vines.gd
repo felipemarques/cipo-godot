@@ -1,3 +1,4 @@
+@tool
 class_name Vines
 extends Node3D
 

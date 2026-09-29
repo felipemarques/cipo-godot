@@ -1,6 +1,90 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/game.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/game.gd" id="1_h2yge"]
+[ext_resource type="Script" path="res://scripts/sky_clock.gd" id="2_1bvp3"]
+[ext_resource type="Script" path="res://scripts/world.gd" id="3_lquwl"]
 
-[node name="Game" type="Node3D"]
-script = ExtResource("1")
+[sub_resource type="PhysicalSkyMaterial" id="PhysicalSkyMaterial_7mycd"]
+mie_coefficient = 0.006
+turbidity = 8.0
+sun_disk_scale = 1.2
+ground_color = Color(0.1, 0.12, 0.08, 1)
+
+[sub_resource type="Sky" id="Sky_272bh"]
+sky_material = SubResource("PhysicalSkyMaterial_7mycd")
+radiance_size = 2
+
+[sub_resource type="Environment" id="Environment_5vw27"]
+background_mode = 2
+sky = SubResource("Sky_272bh")
+ambient_light_source = 3
+ambient_light_energy = 0.8
+reflected_light_source = 2
+tonemap_mode = 3
+tonemap_white = 6.0
+ssao_enabled = true
+ssao_radius = 1.2
+glow_enabled = true
+glow_levels/2 = 0.0
+glow_levels/3 = 1.0
+glow_levels/4 = 1.0
+glow_levels/5 = 1.0
+glow_intensity = 0.25
+glow_bloom = 0.03
+glow_hdr_threshold = 1.5
+fog_enabled = true
+fog_light_color = Color(0.42, 0.5, 0.46, 1)
+fog_sun_scatter = 0.15
+fog_density = 0.0028
+fog_aerial_perspective = 0.5
+fog_sky_affect = 0.0
+fog_height = 5.0
+fog_height_density = 0.006
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0035
+volumetric_fog_albedo = Color(0.85, 0.92, 0.85, 1)
+volumetric_fog_anisotropy = 0.7
+volumetric_fog_length = 90.0
+volumetric_fog_ambient_inject = 0.1
+volumetric_fog_sky_affect = 0.0
+adjustment_enabled = true
+
+[sub_resource type="CameraAttributesPractical" id="CameraAttributesPractical_kek77"]
+auto_exposure_enabled = true
+auto_exposure_scale = 0.22
+auto_exposure_speed = 1.2
+auto_exposure_min_sensitivity = 60.0
+auto_exposure_max_sensitivity = 1600.0
+
+[node name="Game" type="Node3D" unique_id=1928909815]
+script = ExtResource("1_h2yge")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1500324069]
+environment = SubResource("Environment_5vw27")
+camera_attributes = SubResource("CameraAttributesPractical_kek77")
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1273639502]
+transform = Transform3D(-0.51925147, -0.35948226, 0.77533895, 0, 0.90723085, 0.4206333, -0.8546215, 0.21841446, -0.4710809, 0, 0, 0)
+light_color = Color(0.88516784, 0.8288977, 0.7033788, 1)
+light_energy = 2.6
+light_volumetric_fog_energy = 1.4
+light_angular_distance = 0.5
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.5
+directional_shadow_mode = 1
+directional_shadow_blend_splits = true
+script = ExtResource("2_1bvp3")
+
+[node name="World" type="Node3D" parent="." unique_id=2071149274]
+script = ExtResource("3_lquwl")
+
+[node name="Inicio" type="Marker3D" parent="." unique_id=1056699611]
+transform = Transform3D(-0.80901706, 0, 0.5877852, 0, 1, 0, -0.5877852, 0, -0.80901706, 98.2754, 0.67169017, 60.414124)
+
+[node name="Camera" type="Camera3D" parent="." unique_id=1818441229]
+transform = Transform3D(0.7650827, 0.07293282, -0.63978845, 0, 0.9935652, 0.11326166, 0.64393204, -0.086654544, 0.76015955, 95.519745, 2.8716903, 63.3563)
+current = true
+fov = 62.0
+near = 0.12
+far = 2000.0

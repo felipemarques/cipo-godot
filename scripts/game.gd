@@ -1,11 +1,34 @@
 extends Node3D
 
-## Cipó Livre in Godot: builds the world, runs the hunter, the GTA-style camera and the HUD.
+## Cipó Livre in Godot: runs the hunter, the other people, the GTA-style camera, the HUD and the menu.
+## The scene holds the sky and fog (WorldEnvironment), the sun (Sun: the hour of the day), the camera
+## and the World node, which grows the forest (in the editor too).
 ##
 ## Keyboard/mouse, gamepad (Xbox layout) and, on phones, touch controls all feed the same input
 ## dictionary the player reads.
 
-const SPRINT_SPEED := 7.6
+@export_group("Caçador")
+@export_range(0.5, 4.0, 0.1, "suffix:m/s") var walk_speed := 1.8
+@export_range(2.0, 8.0, 0.1, "suffix:m/s") var jog_speed := 4.3
+@export_range(4.0, 14.0, 0.1, "suffix:m/s") var sprint_speed := 7.6
+## upward speed at take-off
+@export_range(2.0, 12.0, 0.1, "suffix:m/s") var jump_speed := 5.2
+@export_group("Cipó")
+## how hard the legs pump a swing
+@export_range(1.0, 15.0, 0.5, "suffix:m/s²") var swing_push := 6.0
+@export_range(8.0, 30.0, 0.5, "suffix:m/s") var max_swing_speed := 19.0
+## how far the hands reach for a liana when E is pressed
+@export_range(0.5, 4.0, 0.1, "suffix:m") var grab_reach := 2.0
+@export_group("Escalada")
+@export_range(0.5, 6.0, 0.1, "suffix:m/s") var climb_up_speed := 2.0
+@export_range(0.5, 6.0, 0.1, "suffix:m/s") var climb_down_speed := 2.8
+
+@onready var world: World = $World
+@onready var sun: SkyClock = $Sun
+@onready var camera: Camera3D = $Camera
+@onready var env: Environment = $WorldEnvironment.environment
+@onready var attrs: CameraAttributesPractical = $WorldEnvironment.camera_attributes
+
 const STATE_NAMES := {ground = "No chão", air = "No ar", vine = "No cipó", water = "Nadando", climb = "Escalando"}
 
 var quality: Dictionary # derived from the settings: draw distances and sizes
@@ -16,7 +39,7 @@ var jungle: Jungle
 var guide: VineGuide
 var people: People
 var player_vine := 0 # the vine the hunter starts by
-var attrs: CameraAttributesPractical
+var base := {} # the scene's fog and sun values, which the menu's sliders scale
 var route: SwingRoute
 var forest: Forest
 var vines: Vines
@@ -24,9 +47,6 @@ var hunter: Hunter
 var player: Player
 var splash: Splash
 var touch: TouchControls
-var camera: Camera3D
-var sun: DirectionalLight3D
-var env: Environment
 var water_mat: ShaderMaterial
 var mats := {}
 
@@ -68,6 +88,17 @@ func _ready() -> void:
 	if OS.has_feature("mobile"):
 		# phones have tiny pixels: scale the whole interface
 		get_tree().root.content_scale_factor = clampf(DisplayServer.screen_get_dpi() / 160.0 * 0.75, 1.0, 3.0)
+	Player.WALK = walk_speed
+	Player.JOG = jog_speed
+	Player.SPRINT = sprint_speed
+	Player.JUMP = jump_speed
+	Player.PUMP = swing_push
+	Player.MAX_SWING = max_swing_speed
+	Player.GRAB_KEY = grab_reach
+	Player.CLIMB_UP = climb_up_speed
+	Player.CLIMB_DOWN = climb_down_speed
+	base = {fog = env.fog_density, fog_height = env.fog_height_density, volumetric = env.volumetric_fog_density,
+		scatter = env.fog_sun_scatter, rays = sun.light_volumetric_fog_energy}
 	_setup_input()
 	_build_hud()
 	jungle = Jungle.new()
@@ -92,58 +123,17 @@ func _ready() -> void:
 # ---------- building ----------
 
 func _build_world() -> void:
-	var t0 := Time.get_ticks_msec()
-	var atlas := await _bake_atlas()
-	_status("Moldando o rio…")
-	await get_tree().process_frame
-	Terrain.build()
-	var t1 := Time.get_ticks_msec()
-
-	var leaf_shader: Shader = load("res://shaders/leaves.gdshader")
-	for m in [["leaves", 0, quality.lod_near, quality.lod_far], ["far", 1, quality.lod_near, quality.lod_far], ["under", 2, quality.under_range - 15.0, quality.under_range]]:
-		var mat := ShaderMaterial.new()
-		mat.shader = leaf_shader
-		mat.set_shader_parameter("atlas", atlas)
-		mat.set_shader_parameter("mode", m[1])
-		mat.set_shader_parameter("lod_near", m[2])
-		mat.set_shader_parameter("lod_far", m[3])
-		mats[m[0]] = mat
-	mats.bark = ShaderMaterial.new()
-	mats.bark.shader = load("res://shaders/bark.gdshader")
-	var terrain_mat := ShaderMaterial.new()
-	terrain_mat.shader = load("res://shaders/terrain.gdshader")
-	terrain_mat.set_shader_parameter("noise_tex", _noise_texture())
-	add_child(Terrain.build_meshes(terrain_mat))
-
-	_status("Fazendo a floresta crescer…")
-	await get_tree().process_frame
-	route = SwingRoute.new()
-	route.plan_trails()
-	forest = Forest.new(route, quality, mats)
-	var forest_node := Node3D.new()
-	forest_node.name = "Forest"
-	add_child(forest_node)
-	forest.build(forest_node)
-	RenderingServer.global_shader_parameter_set("canopy_map", forest.canopy_texture())
-	var t2 := Time.get_ticks_msec()
-
-	_status("Acendendo a manhã…")
-	await get_tree().process_frame
-	_build_water()
-	mats.vine = ShaderMaterial.new()
-	mats.vine.shader = load("res://shaders/vine.gdshader")
-	vines = Vines.new(route, mats.vine)
-	add_child(vines)
+	world.progress.connect(_status)
+	await world.build(quality)
+	route = world.route
+	forest = world.forest
+	vines = world.vines
+	mats = world.mats
+	water_mat = world.water_mat
 	hunter = Hunter.new()
 	add_child(hunter)
 	splash = Splash.new()
 	add_child(splash)
-	_build_environment()
-	camera = Camera3D.new()
-	camera.near = 0.12
-	camera.far = 2000.0
-	camera.fov = 62.0
-	add_child(camera)
 	camera.make_current()
 	if mobile:
 		touch = TouchControls.new()
@@ -156,145 +146,6 @@ func _build_world() -> void:
 	hud.root.add_child(guide)
 	spawn()
 	set_time(hours)
-	print("world: atlas+terrain %d ms, forest %d ms, rest %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t2])
-
-
-func _bake_atlas() -> Texture2D:
-	var tile: int = quality.atlas
-	if DisplayServer.get_name() == "headless":
-		var img := Image.create(4, 1, false, Image.FORMAT_RGBA8)
-		img.fill(Color(0.1, 0.3, 0.05, 1))
-		return ImageTexture.create_from_image(img)
-	var vp := SubViewport.new()
-	vp.size = Vector2i(tile * 4, tile)
-	vp.transparent_bg = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var rect := ColorRect.new()
-	rect.size = Vector2(tile * 4, tile)
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/leaf_atlas.gdshader")
-	rect.material = mat
-	vp.add_child(rect)
-	add_child(vp)
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	var img := vp.get_texture().get_image()
-	vp.queue_free()
-	img.convert(Image.FORMAT_RGBA8)
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-
-## tileable value noise, 32 cells across 256 pixels, for the ground shader
-func _noise_texture() -> Texture2D:
-	var n := FastNoiseLite.new()
-	n.noise_type = FastNoiseLite.TYPE_VALUE_CUBIC
-	n.frequency = 1.0 / 8.0
-	n.fractal_type = FastNoiseLite.FRACTAL_NONE
-	var img := n.get_seamless_image(256, 256, false, false, 0.1, true)
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-
-## the river surface: a grid only where there is (or could be) water
-func _build_water() -> void:
-	var verts := PackedVector3Array()
-	var N := Terrain.RES
-	var W := N + 1
-	var H := Terrain.heights
-	var y := Terrain.WATER_LEVEL
-	for j in N:
-		for i in N:
-			var lo := minf(minf(H[j * W + i], H[j * W + i + 1]), minf(H[(j + 1) * W + i], H[(j + 1) * W + i + 1]))
-			if lo > y + 0.05:
-				continue
-			var x0 := -Terrain.WORLD_HALF + i * Terrain.STEP
-			var z0 := -Terrain.WORLD_HALF + j * Terrain.STEP
-			var x1 := x0 + Terrain.STEP
-			var z1 := z0 + Terrain.STEP
-			verts.append_array([Vector3(x0, y, z0), Vector3(x1, y, z0), Vector3(x0, y, z1), Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1)])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	water_mat = ShaderMaterial.new()
-	water_mat.shader = load("res://shaders/water.gdshader")
-	mesh.surface_set_material(0, water_mat)
-	var mi := MeshInstance3D.new()
-	mi.name = "River"
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
-
-func _build_environment() -> void:
-	env = Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky_mat := PhysicalSkyMaterial.new()
-	sky_mat.rayleigh_coefficient = 2.0
-	sky_mat.mie_coefficient = 0.006
-	sky_mat.mie_eccentricity = 0.8
-	sky_mat.turbidity = 8.0
-	sky_mat.sun_disk_scale = 1.2
-	sky_mat.ground_color = Color(0.1, 0.12, 0.08)
-	sky_mat.energy_multiplier = 1.0
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 1.0
-	env.ambient_light_energy = 0.8
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
-	env.tonemap_white = 6.0
-	env.ssao_enabled = not mobile
-	env.ssao_radius = 1.2
-	env.ssao_intensity = 2.0
-	env.glow_enabled = true
-	env.glow_intensity = 0.25
-	env.glow_bloom = 0.03
-	env.glow_hdr_threshold = 1.5
-	for level in 7:
-		env.set_glow_level(level, 1.0 if level >= 2 and level <= 4 else 0.0)
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.42, 0.5, 0.46)
-	env.fog_density = 0.0028
-	env.fog_sky_affect = 0.0
-	env.fog_sun_scatter = 0.15
-	env.fog_aerial_perspective = 0.5
-	env.fog_height = 5.0
-	env.fog_height_density = 0.006
-	# switched on by the settings (Forward+ only)
-	env.volumetric_fog_density = 0.0035
-	env.volumetric_fog_albedo = Color(0.85, 0.92, 0.85)
-	env.volumetric_fog_anisotropy = 0.7
-	env.volumetric_fog_length = 90.0
-	env.volumetric_fog_sky_affect = 0.0
-	env.volumetric_fog_ambient_inject = 0.1
-	var we := WorldEnvironment.new()
-	we.environment = env
-	attrs = CameraAttributesPractical.new()
-	attrs.auto_exposure_enabled = true
-	attrs.auto_exposure_scale = 0.22
-	attrs.auto_exposure_speed = 1.2
-	attrs.auto_exposure_min_sensitivity = 60.0
-	attrs.auto_exposure_max_sensitivity = 1600.0
-	we.camera_attributes = attrs
-	add_child(we)
-	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = quality.shadow_distance
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.5
-	sun.light_volumetric_fog_energy = 1.4
-	sun.light_angular_distance = 0.5
-	add_child(sun)
 
 
 # ---------- settings ----------
@@ -322,11 +173,11 @@ func apply_settings(key := "") -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = s.contrast
 	env.adjustment_saturation = s.saturation
-	env.fog_density = 0.0028 * s.fog
-	env.fog_height_density = 0.006 * s.fog
-	env.volumetric_fog_density = 0.0035 * s.fog
-	env.fog_sun_scatter = 0.15 * s.sunrays
-	sun.light_volumetric_fog_energy = 1.4 * s.sunrays
+	env.fog_density = base.fog * s.fog
+	env.fog_height_density = base.fog_height * s.fog
+	env.volumetric_fog_density = base.volumetric * s.fog
+	env.fog_sun_scatter = base.scatter * s.sunrays
+	sun.light_volumetric_fog_energy = base.rays * s.sunrays
 	wind.z = s.wind
 	# game
 	jungle.set_enabled(s.sound, s.volume)
@@ -403,54 +254,21 @@ func _menu_closed() -> void:
 
 # ---------- time of day ----------
 
-static func sun_direction(h: float) -> Vector3:
-	var day := (h - 6.0) / 12.0 # 0 sunrise, 1 sunset
-	var el := maxf(-0.05, sin(PI * day)) * deg_to_rad(62.0) + 0.02
-	var az := PI * day
-	var c := cos(el)
-	return Vector3(cos(az) * c, sin(el), -sin(az) * c * 0.75 - 0.25 * c).normalized()
-
-
 func set_time(h: float) -> void:
 	hours = clampf(h, 6.2, 17.8)
 	settings.values.hour = hours
-	var d := sun_direction(hours)
-	sun.look_at_from_position(Vector3.ZERO, -d, Vector3.UP if absf(d.y) < 0.99 else Vector3.BACK)
-	# sunlight through the air: red passes, blue scatters away at low sun
-	var air_mass := 1.0 / maxf(d.y + 0.15 * pow(maxf(0.0, 1.0 - d.y), 6.0), 0.03)
-	var tau := Vector3(0.022, 0.05, 0.12) + Vector3.ONE * 0.03
-	var tr := Vector3(exp(-tau.x * air_mass), exp(-tau.y * air_mass), exp(-tau.z * air_mass))
-	sun.light_color = Color(tr.x, tr.y, tr.z)
-	sun.light_energy = 2.6 * Terrain.ss(-0.02, 0.12, d.y)
-	water_mat.set_shader_parameter("sun_dir", d)
-	water_mat.set_shader_parameter("sun_color", tr * sun.light_energy * 2.0)
-	water_mat.set_shader_parameter("ambient", Vector3(0.25, 0.32, 0.4) * (0.4 + 0.6 * Terrain.ss(0.0, 0.5, d.y)))
-	# only used where the reflected sky is off screen
-	water_mat.set_shader_parameter("sky_horizon", Vector3(0.5, 0.55, 0.6) * (0.3 + 0.7 * Terrain.ss(0.0, 0.4, d.y)))
-	water_mat.set_shader_parameter("sky_zenith", Vector3(0.18, 0.3, 0.55) * (0.3 + 0.7 * Terrain.ss(0.0, 0.4, d.y)))
+	sun.hour = hours
+	world.light_water(sun)
 
 
 # ---------- the game ----------
 
 ## start on the forest floor facing a liana that swings out over the river
 func spawn() -> void:
-	var best := -1
-	var best_score := INF
-	for k in route.count:
-		var a := route.anchors[k]
-		if Terrain.height(a.x, a.z) < Terrain.WATER_LEVEL + 0.5:
-			continue
-		# the next vine should be over (or across) the water
-		var n := route.anchors[(k + 1) % route.count]
-		var s := absf(a.z - Terrain.river_center(a.x)) + absf(n.z - Terrain.river_center(n.x)) * 0.5
-		if s < best_score:
-			best_score = s
-			best = k
-	var a := route.anchors[best]
-	var h: float = route.headings[best]
-	var f := Vector3(sin(h), 0, cos(h))
-	player_vine = best
-	player = Player.new(vines, forest.trunks, a - f * 3.2, h, route)
+	var sp := world.spawn_point()
+	var h: float = sp[1]
+	player_vine = world.spawn_vine
+	player = Player.new(vines, forest.trunks, sp[0], h, route)
 	if people != null:
 		people.share_cells(player.cells)
 	cam = {yaw = h, pitch = 0.16, dist = 3.7, target = null, idle = 0.0, cur_dist = -1.0, fov = 62.0}
@@ -616,7 +434,7 @@ func _camera(dt: float, input: Dictionary) -> void:
 			cam.cur_dist = lerpf(cam.cur_dist, free, 1.0 - exp(-3.0 * dt))
 		pos = pivot - dir * cam.cur_dist
 		look = pivot + dir * 4.0
-		var sprint := Terrain.ss(5.0, SPRINT_SPEED, p.speed) if p.mode == "ground" else 0.0
+		var sprint := Terrain.ss(5.0, Player.SPRINT, p.speed) if p.mode == "ground" else 0.0
 		fov = 60.0 + 9.0 * sprint + (0.0 if p.mode == "ground" else minf(12.0, spd * 0.6))
 	# landing kick
 	if p.shake > 0.0:
