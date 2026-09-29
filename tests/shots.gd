@@ -1,0 +1,159 @@
+extends Node
+
+## Renders the game in a few set-ups and saves screenshots (needs a GPU, not headless):
+##   godot --path . tests/shots.tscn -- [out_dir] [--mobile]
+## Also prints the frame time of each shot.
+
+var game
+var out := "user://shots"
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if not a.begins_with("--"):
+			out = a
+	DirAccess.make_dir_recursive_absolute(out)
+	game = load("res://main.tscn").instantiate()
+	add_child(game)
+	while not game.ready_to_play:
+		await get_tree().process_frame
+	for k in 30:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out.path_join("00-start.png"))
+	game.driven = true
+	game.playing = true
+	game.hud.start.hide()
+	await _shots()
+	get_tree().quit()
+
+
+func inp(extra := {}) -> Dictionary:
+	var d := {move = Vector2.ZERO, run = false, walk = false, jump = false, grab = false, climb = 0.0, look = Vector2.ZERO, zoom = 0.0}
+	d.merge(extra, true)
+	return d
+
+
+func frames(n: int, i := {}) -> void:
+	for k in n:
+		game.step(1.0 / 60.0, inp(i))
+		await get_tree().process_frame
+
+
+func shot(name: String) -> void:
+	# let auto exposure and the temporal effects settle on a still frame
+	var t0 := Time.get_ticks_usec()
+	for k in 30:
+		game.step(1.0 / 60.0, inp())
+		await get_tree().process_frame
+	var ms := (Time.get_ticks_usec() - t0) / 30000.0
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out.path_join(name + ".png"))
+	print("shot %s: %.1f ms/frame (%d fps)" % [name, ms, Engine.get_frames_per_second()])
+
+
+func _aim(pt: Vector3) -> void:
+	var d: Vector3 = pt - game.hunter.pelvis
+	game.cam.yaw = atan2(d.x, d.z)
+
+
+func _shots() -> void:
+	var p: Player = game.player
+	# settle exposure
+	await frames(90)
+	if "--water-debug" in OS.get_cmdline_user_args():
+		var x := 30.0
+		p.mode = "water"
+		p.pos = Vector3(x, Terrain.WATER_LEVEL - 0.4, Terrain.river_center(x))
+		game.cam.yaw = 0.3
+		game.cam.pitch = 0.12
+		await frames(60)
+		for d in 4:
+			game.water_mat.set_shader_parameter("debug", d)
+			await shot("water-debug-%d" % d)
+		return
+	await shot("01-spawn")
+	# the camera swings round to the side for a look at the body
+	game.cam.yaw += 1.3
+	game.cam.pitch = 0.05
+	await shot("02-standing-side")
+	# run towards the vine
+	game.cam.yaw = p.yaw
+	for k in 45:
+		game.step(1.0 / 60.0, inp({move = Vector2(0, 1), run = true}))
+		await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out.path_join("03-running.png"))
+	# grab and climb
+	var first: Dictionary = game.vines.nearest(p.hands(), 25.0)
+	for k in 400:
+		if p.mode == "vine":
+			break
+		var pts: PackedVector3Array = game.vines.ropes[first.vine].p
+		_aim(pts[pts.size() - 3])
+		game.step(1.0 / 60.0, inp({move = Vector2(0, 1), grab = not game.vines.nearest(p.hands(), 1.4).is_empty()}))
+		await get_tree().process_frame
+	for k in 240:
+		if p.mode != "vine":
+			break
+		game.step(1.0 / 60.0, inp({climb = 1.0}))
+		await get_tree().process_frame
+	# pump
+	var cur: int = p.vine.idx if p.mode == "vine" else 0
+	var na: Vector3 = game.route.anchors[(cur + 1) % game.route.count]
+	for k in 60 * 8:
+		if p.mode != "vine":
+			break
+		_aim(na)
+		var F := Vector3(sin(game.cam.yaw), 0, cos(game.cam.yaw))
+		game.step(1.0 / 60.0, inp({move = Vector2(0, 1.0 if p.vine.v.dot(F) >= 0.0 else -1.0)}))
+		await get_tree().process_frame
+		if k == 60 * 6:
+			get_viewport().get_texture().get_image().save_png(out.path_join("04-swinging.png"))
+	# release and flip
+	game.step(1.0 / 60.0, inp({jump = true, move = Vector2(0, 1)}))
+	for k in 14:
+		game.step(1.0 / 60.0, inp())
+		await get_tree().process_frame
+	game.step(1.0 / 60.0, inp({jump = true, run = true}))
+	for k in 16:
+		game.step(1.0 / 60.0, inp({run = true}))
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(out.path_join("05-flip.png"))
+	for k in 240:
+		if p.mode == "ground" or p.mode == "water" or p.mode == "vine":
+			break
+		game.step(1.0 / 60.0, inp())
+		await get_tree().process_frame
+	await frames(20)
+	get_viewport().get_texture().get_image().save_png(out.path_join("06-after-flight-%s.png" % p.mode))
+	# into the river: put him in and swim
+	var x := 30.0
+	var z := Terrain.river_center(x)
+	p.mode = "water"
+	p.pos = Vector3(x, Terrain.WATER_LEVEL - 0.4, z)
+	p.vel = Vector3.ZERO
+	game.cam.yaw = 0.3
+	game.cam.pitch = 0.12
+	for k in 90:
+		game.step(1.0 / 60.0, inp({move = Vector2(0, 1)}))
+		await get_tree().process_frame
+	await shot("07-swimming")
+	# the river from the bank
+	var bz := z + Terrain.river_width(x) * 0.9
+	p.mode = "ground"
+	p.pos = Vector3(x, Terrain.height(x, bz) + 0.95, bz)
+	p.speed = 0.0
+	game.cam.yaw = PI
+	game.cam.pitch = 0.08
+	game.cam.dist = 5.0
+	await shot("08-river-bank")
+	# high over the forest: the canopy and the far forest
+	var a: Vector3 = game.route.anchors[3]
+	p.mode = "ground"
+	game.pov = false
+	game.cam.pitch = 0.5
+	game.cam.dist = 16.0
+	p.pos = Vector3(a.x, Terrain.height(a.x, a.z) + 0.95, a.z)
+	await shot("09-high")
