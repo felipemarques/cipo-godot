@@ -258,6 +258,20 @@ static func jump_air(vy: float, leap: float, lead: int) -> PackedFloat32Array:
 	return p
 
 
+## climbing a trunk: hands reach up one after the other, the opposite foot pushes on a peg, the body
+## hugs the bark and the head looks up; `cycle` advances one reach per metre or so
+static func climb(cycle: float) -> PackedFloat32Array:
+	var p := _p()
+	var a := cycle * TAU
+	for side in [1, -1]:
+		var s := sin(a + (0.0 if side > 0 else PI))
+		_arm(p, side, 2.3 + 0.55 * s, 0.35, 0.55 - 0.4 * s, 0.0, 0.3)
+		_leg(p, side, 0.85 - 0.55 * s, 0.3, 1.25 - 0.55 * s, 0.35)
+	_spine(p, 0.18, 0.06 * sin(a), 0.0)
+	_head(p, -0.25, 0.0, -0.3)
+	return p
+
+
 ## grupado: knees to the chest, hands on the shins
 static func tuck() -> PackedFloat32Array:
 	var p := _p()

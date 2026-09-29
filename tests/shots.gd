@@ -82,6 +82,57 @@ func _shots() -> void:
 		game.apply_settings()
 		await shot("exposure-fixed-plus1")
 		return
+	if "--houses" in OS.get_cmdline_user_args():
+		var R: SwingRoute = game.route
+		var h: Dictionary = R.houses[0]
+		var first: int = R.trails[0][0]
+		var to_vine := (R.anchors[first] - Vector3(h.x, R.anchors[first].y, h.z)).normalized()
+		# from the forest floor, some way off, looking at the house
+		p.mode = "ground"
+		p.pos = Vector3(h.x, 0, h.z) - to_vine * 14.0
+		p.pos.y = Terrain.height(p.pos.x, p.pos.z) + Player.FEET
+		game.cam.yaw = atan2(to_vine.x, to_vine.z)
+		game.cam.pitch = -0.35
+		game.cam.dist = 6.0
+		await shot("h1-from-below")
+		# at the trunk, then climbing
+		p.pos = Vector3(h.x, 0, h.z) - to_vine * 1.9
+		p.pos.y = Terrain.height(p.pos.x, p.pos.z) + Player.FEET
+		game.cam.pitch = 0.1
+		game.cam.dist = 3.7
+		await frames(20)
+		get_viewport().get_texture().get_image().save_png(out.path_join("h2-at-trunk.png"))
+		game.step(1.0 / 60.0, inp({grab = true}))
+		for k in 300:
+			game.step(1.0 / 60.0, inp({move = Vector2(0, 1)}))
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(out.path_join("h3-climbing.png"))
+		while p.mode == "climb":
+			game.step(1.0 / 60.0, inp({move = Vector2(0, 1), run = true}))
+			await get_tree().process_frame
+		# on the deck, looking out towards the trail's first vine
+		p.pos = Vector3(h.x, h.deck + Player.FEET, h.z) + to_vine * 3.4
+		game.cam.yaw = atan2(to_vine.x, to_vine.z)
+		game.cam.pitch = 0.15
+		await shot("h4-deck")
+		game.cam.yaw += PI * 0.75
+		game.cam.pitch = 0.3
+		game.cam.dist = 7.0
+		await shot("h5-deck-around")
+		# out on the vine, looking back at the house
+		p.pos = Vector3(h.x, h.deck + Player.FEET, h.z) + to_vine * (SwingRoute.DECK_R - 0.3)
+		game.cam.yaw = atan2(to_vine.x, to_vine.z)
+		game.cam.dist = 3.7
+		await frames(5)
+		game.step(1.0 / 60.0, inp({grab = true}))
+		for k in 150:
+			game.step(1.0 / 60.0, inp({move = Vector2(0, 1)}))
+			await get_tree().process_frame
+		game.cam.yaw += PI
+		game.cam.pitch = 0.2
+		await frames(40)
+		get_viewport().get_texture().get_image().save_png(out.path_join("h6-from-vine.png"))
+		return
 	if "--vines" in OS.get_cmdline_user_args():
 		# back off from the first vine to see it among the trees
 		game.cam.yaw = p.yaw

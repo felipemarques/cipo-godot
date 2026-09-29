@@ -154,7 +154,7 @@ func set_mode(m: String) -> void:
 	if m == mode:
 		return
 	mode = m
-	buttons.jump.text = {ground = "Pular", air = "Mortal", vine = "Soltar", water = "Pular"}[m]
+	buttons.jump.text = {ground = "Pular", air = "Mortal", vine = "Soltar", water = "Pular", climb = "Saltar"}[m]
 	buttons.grab.text = "Subir" if m == "vine" else "Agarrar"
 	buttons.down.visible = m == "vine"
 	buttons.tuck.visible = m == "air"

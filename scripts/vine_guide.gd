@@ -72,10 +72,11 @@ func update(dt: float) -> void:
 		if glow and target == 1.0:
 			g = Vector4(reach.point.x, reach.point.y, reach.point.z, 1.0)
 		mi.set_instance_shader_parameter("grab", g)
-	_markers(reach, ahead, held)
+	var tree := p.climbable_near() if p.mode == "ground" and reach.is_empty() else -1
+	_markers(reach, ahead, held, tree)
 
 
-func _markers(reach: Dictionary, ahead: int, held: int) -> void:
+func _markers(reach: Dictionary, ahead: int, held: int, tree: int) -> void:
 	for l in _labels:
 		l.hide()
 	if not markers or not game.playing:
@@ -105,7 +106,15 @@ func _markers(reach: Dictionary, ahead: int, held: int) -> void:
 			continue
 		list.append([pt.distance_to(hands), i, pt])
 	list.sort_custom(func(x, y): return x[0] < y[0])
+	# a tree house trunk within reach: "E · subir" on the bark at the hands
+	if tree >= 0:
+		var h: Dictionary = p.houses[tree]
+		var on_deck: bool = p.on_deck() == tree
+		var d := Vector3(hands.x - h.x, 0, hands.z - h.z).normalized()
+		var at := Vector3(h.x, hands.y - (1.4 if on_deck else 0.0), h.z) + d * p.route.house_radius(h, hands.y)
+		list.push_front([0.0, -1, at, "Agarrar · descer" if touch and on_deck else ("Agarrar · subir" if touch else ("E · descer" if on_deck else "E · subir"))])
 	var rect := get_viewport_rect()
+	var taken: Array[Rect2] = [] # badges already placed: diamonds keep clear of them
 	for k in mini(list.size(), MAX_MARKERS):
 		var d: float = list[k][0]
 		var i: int = list[k][1]
@@ -114,10 +123,10 @@ func _markers(reach: Dictionary, ahead: int, held: int) -> void:
 		if not rect.grow(-10).has_point(screen):
 			continue
 		var l := _labels[k]
-		var in_reach: bool = not reach.is_empty() and reach.vine == i
+		var in_reach: bool = i < 0 or (not reach.is_empty() and reach.vine == i)
 		if in_reach:
 			# a key badge beside the rope, clear of the hunter's head
-			l.text = "Agarrar" if touch else "E"
+			l.text = list[k][3] if i < 0 else ("Agarrar" if touch else "E")
 			l.add_theme_font_size_override("font_size", 20)
 			l.add_theme_stylebox_override("normal", _badge)
 			l.modulate = Color(1, 1, 1, 1)
@@ -128,4 +137,13 @@ func _markers(reach: Dictionary, ahead: int, held: int) -> void:
 			l.modulate = Color(1, 1, 1, (1.0 if i == ahead else 0.85) * Terrain.ss(RANGE, RANGE * 0.45, d))
 		l.reset_size()
 		l.position = screen - l.size * 0.5 + (Vector2(l.size.x * 0.5 + 18, 0) if in_reach else Vector2.ZERO)
+		var box := Rect2(l.position, l.size)
+		var clash := false
+		for t in taken:
+			if t.grow(6).intersects(box):
+				clash = true
+		if clash:
+			continue
+		if in_reach:
+			taken.append(box)
 		l.show()

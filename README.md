@@ -12,6 +12,25 @@ Tudo é gerado por código, sem nenhum asset externo: o terreno com o rio, a flo
 
 Para abrir no editor, acrescente `-e`. Para testar o perfil de celular no PC, acrescente `-- --mobile` no fim.
 
+## Casas na árvore e trilhas
+
+Quatro casas na árvore ficam na mata, fora do anel. Cada uma tem:
+- uma plataforma de tábuas a uns 19 m do chão;
+- cobertura de palha, postes e uma rede;
+- estacas em espiral no tronco, que mostram que ele pode ser escalado.
+
+**Trilhas de cipós:**
+- ligam cada casa às vizinhas, num arco por fora do anel;
+- cada casa também tem uma trilha curta até o cipó mais próximo do anel;
+- o primeiro cipó de cada trilha pende logo além da beira da plataforma: da beira, E agarra.
+
+**Escalar:**
+- perto do tronco de uma casa, E agarra o tronco;
+- W/S sobem e descem (Shift mais rápido), A/D contornam e Espaço salta para longe;
+- no topo, o caçador passa pelo vão junto ao tronco e sai na plataforma;
+- na plataforma, E junto ao vão faz descer pelo tronco;
+- a plataforma é chão de verdade: dá para andar, pousar nela vindo de um cipó e cair da beira.
+
 ## Controles
 
 | | Teclado e mouse | Controle (Xbox) |
@@ -20,7 +39,7 @@ Para abrir no editor, acrescente `-e`. Para testar o perfil de celular no PC, ac
 | Correr / grupar no ar | Shift | L3 ou gatilho direito |
 | Andar devagar | Alt, ou C alterna | — |
 | Pular / mortal / soltar o cipó | Espaço | A |
-| Agarrar e subir no cipó | E | X ou RB |
+| Agarrar e subir no cipó · escalar o tronco | E | X ou RB |
 | Descer no cipó | Q | B ou LB |
 | Câmera | mouse | analógico direito |
 | Olhos do caçador | V | R3 |

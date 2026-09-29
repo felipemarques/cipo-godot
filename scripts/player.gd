@@ -7,6 +7,7 @@ extends RefCounted
 ##   vine    a spherical pendulum on the liana: pump with the movement keys, climb up and down,
 ##           let go with jump. The rope only pulls, so it never pushes you in.
 ##   water   plunge, float back up, swim; wade out where the river gets shallow
+##   climb   up and down the trunk of a tree house, round it, through the gap onto the deck
 ##
 ## Acrobatics in the air: jump again for a somersault (hold back for a back flip), hold run to tuck —
 ## the body spins faster when tucked, as angular momentum is conserved — and steer left/right to
@@ -31,11 +32,17 @@ const GRAB_AIR := 0.9
 const GRAB_KEY := 2.0
 const FLIP := 4.6 # somersault rate laid out (rad/s); tucked it is 2.4 times faster
 const TWIST := 7.5
+const CLIMB_UP := 2.0
+const CLIMB_DOWN := 2.8
+const CLIMB_OFF := 0.42 # pelvis out from the bark
 
 var vines: Vines
 var water := Terrain.WATER_LEVEL
 var grip_ref: Vector3
 var cells := {}
+var route: SwingRoute
+var houses: Array = []
+var climb := {} # {house, ang, y, cycle} while climbing
 
 var pos := Vector3.ZERO
 var vel := Vector3.ZERO
@@ -79,8 +86,11 @@ var score := 0
 var best_trick := 0
 
 
-func _init(vines_: Vines, trunks: Array, spawn: Vector3, facing: float) -> void:
+func _init(vines_: Vines, trunks: Array, spawn: Vector3, facing: float, route_: SwingRoute = null) -> void:
 	vines = vines_
+	route = route_
+	if route != null:
+		houses = route.houses
 	grip_ref = Pose.grip_offset()
 	_trunk_grid(trunks)
 	pos = spawn
@@ -92,8 +102,30 @@ func _init(vines_: Vines, trunks: Array, spawn: Vector3, facing: float) -> void:
 	_reset_trick()
 
 
+## what the feet stand on at (x, z): the forest floor, or a tree house deck if the feet are at or
+## above it
 func ground(x: float, z: float) -> float:
-	return Terrain.height(x, z)
+	var feet: float = (vine.g.y - 1.07 if mode == "vine" else pos.y) - FEET
+	return support(x, z, feet)
+
+
+func support(x: float, z: float, feet: float) -> float:
+	var g := Terrain.height(x, z)
+	for h in houses:
+		if h.deck > feet + 0.6 or h.deck < g:
+			continue
+		var d := Vector2(x - h.x, z - h.z).length()
+		if d <= SwingRoute.DECK_R and d >= h.hole_r:
+			g = h.deck
+	return g
+
+
+## the house deck under the feet (-1: none)
+func on_deck() -> int:
+	for h in houses:
+		if absf(pos.y - FEET - h.deck) < 0.05 and Vector2(pos.x - h.x, pos.z - h.z).length() <= SwingRoute.DECK_R:
+			return h.index
+	return -1
 
 
 ## the trunks to collide with (the forest density can change while playing)
@@ -104,11 +136,12 @@ func set_trunks(trunks: Array) -> void:
 
 func _trunk_grid(trunks: Array) -> void:
 	for t in trunks:
-		var r := minf(t.r * 0.55, 1.9) + 0.28
+		# a trunk, or a ring that only stands above some height (the gap round a house tree)
+		var r: float = t.rc if t.has("rc") else minf(t.r * 0.55, 1.9) + 0.28
 		var k := Vector2i(floori(t.x / 8.0), floori(t.z / 8.0))
 		if not cells.has(k):
 			cells[k] = []
-		cells[k].append(Vector3(t.x, t.z, r))
+		cells[k].append(Vector4(t.x, t.z, r, t.get("ymin", -1e9)))
 
 
 func _collide() -> void:
@@ -117,6 +150,8 @@ func _collide() -> void:
 	for i in range(-1, 2):
 		for j in range(-1, 2):
 			for t in cells.get(Vector2i(cx + i, cz + j), []):
+				if pos.y - FEET < t.w:
+					continue
 				var dx: float = pos.x - t.x
 				var dz: float = pos.z - t.y
 				var d := sqrt(dx * dx + dz * dz)
@@ -139,7 +174,7 @@ func blocked(p: Vector3, margin := 0.25) -> bool:
 	for i in range(-1, 2):
 		for j in range(-1, 2):
 			for t in cells.get(Vector2i(cx + i, cz + j), []):
-				if Vector2(p.x - t.x, p.z - t.y).length() < t.z - 0.2 + margin:
+				if p.y > t.w and Vector2(p.x - t.x, p.z - t.y).length() < t.z - 0.2 + margin:
 					return true
 	return false
 
@@ -366,6 +401,8 @@ func _step(h: float, wish: Vector3, input: Dictionary, first: bool) -> void:
 			_step_air(h, wish, input, first)
 		"vine":
 			_step_vine(h, wish, input, first)
+		"climb":
+			_step_climb(h, input, first)
 		_:
 			_step_water(h, wish, input, first)
 
@@ -404,6 +441,16 @@ func _step_ground(h: float, wish: Vector3, input: Dictionary, first: bool) -> vo
 		roll_t = maxf(0.0, roll_t - h)
 		speed *= exp(-1.2 * h)
 	var g := ground(pos.x, pos.z)
+	if pos.y - FEET - g > 0.5 and depth_at(pos) < 1.2:
+		# walked off the edge of a deck
+		mode = "air"
+		air = 0.0
+		air_kind = "jump"
+		leap = 0.0
+		vel.y = 0.0
+		_reset_trick()
+		trick.yaw = yaw
+		return
 	pos.y = maxf(g, water - 1.25) + FEET
 	coyote = COYOTE
 	if depth_at(pos) > 1.2:
@@ -415,6 +462,99 @@ func _step_ground(h: float, wish: Vector3, input: Dictionary, first: bool) -> vo
 	if first and input.grab:
 		var hit := vines.nearest(hands(), GRAB_KEY)
 		if not hit.is_empty():
+			airborne = true
+			_grab(hit)
+		else:
+			var tree := climbable_near()
+			if tree >= 0:
+				_start_climb(tree)
+
+
+## a tree house trunk close enough to take hold of, from the floor or from its deck (-1: none)
+func climbable_near() -> int:
+	for h in houses:
+		var feet := pos.y - FEET
+		var d := Vector2(pos.x - h.x, pos.z - h.z).length()
+		if absf(feet - h.deck) < 0.3:
+			if d < h.hole_r + 1.2:
+				return h.index
+		elif feet < h.ground + 1.2 and d < route.house_radius(h, feet + 1.0) + 1.9:
+			return h.index
+	return -1
+
+
+func _start_climb(i: int) -> void:
+	var h: Dictionary = houses[i]
+	var y := pos.y
+	# from the deck: down through the gap, just under the planks
+	if absf(pos.y - FEET - h.deck) < 0.3:
+		y = h.deck - 0.2
+	climb = {house = i, ang = atan2(pos.x - h.x, pos.z - h.z), y = y, cycle = 0.0}
+	mode = "climb"
+	vel = Vector3.ZERO
+	speed = 0.0
+	_place_climb()
+	events.append("land")
+
+
+func _place_climb() -> void:
+	var h: Dictionary = houses[climb.house]
+	var r: float = route.house_radius(h, climb.y) + CLIMB_OFF
+	pos = Vector3(h.x + sin(climb.ang) * r, climb.y, h.z + cos(climb.ang) * r)
+
+
+## on a tree house trunk: forward/back (or grab/down) climb, sideways goes round the trunk; at the top
+## the hunter comes up through the gap onto the deck; jump pushes off
+func _step_climb(h: float, input: Dictionary, first: bool) -> void:
+	var house: Dictionary = houses[climb.house]
+	var vert := clampf(input.move.y + input.climb, -1.0, 1.0)
+	var side: float = input.move.x
+	var r: float = route.house_radius(house, climb.y) + CLIMB_OFF
+	var up_rate: float = (CLIMB_UP if vert > 0.0 else CLIMB_DOWN) * (1.6 if input.run else 1.0)
+	climb.y += vert * up_rate * h
+	climb.ang += side * 1.8 / r * h
+	climb.cycle += (absf(vert) * up_rate + absf(side) * 1.8) * h / 1.2
+	var out := Vector3(sin(climb.ang), 0, cos(climb.ang))
+	if climb.y - FEET >= house.deck - 0.1:
+		# up through the gap and onto the planks, facing out
+		pos = Vector3(house.x, 0, house.z) + out * (house.hole_r + 0.6)
+		pos.y = house.deck + FEET
+		mode = "ground"
+		yaw = atan2(out.x, out.z)
+		speed = 0.0
+		dip_t = 0.28
+		dip_amt = 0.6
+		climb = {}
+		_touch_down()
+		return
+	if climb.y <= house.ground + FEET and vert < 0.0:
+		pos = Vector3(house.x, 0, house.z) + out * maxf(r + 0.2, 1.3)
+		pos.y = Terrain.height(pos.x, pos.z) + FEET
+		mode = "ground"
+		yaw = atan2(out.x, out.z)
+		climb = {}
+		_touch_down()
+		return
+	climb.y = maxf(climb.y, house.ground + FEET)
+	_place_climb()
+	if first and input.jump:
+		# push off the trunk
+		climb = {}
+		vel = out * 4.0 + Vector3(0, 3.5, 0)
+		yaw = atan2(out.x, out.z)
+		mode = "air"
+		air = 0.0
+		air_kind = "jump"
+		leap = 0.3
+		_reset_trick()
+		trick.yaw = yaw
+		airborne = true
+		events.append("jump")
+		return
+	if first and input.grab:
+		var hit := vines.nearest(hands(), GRAB_KEY)
+		if not hit.is_empty():
+			climb = {}
 			airborne = true
 			_grab(hit)
 
@@ -608,6 +748,13 @@ func _orient(dt: float, wish: Vector3) -> void:
 	var src: Vector3 = vine.v if mode == "vine" else vel
 	var hv := Vector3(src.x, 0, src.z)
 	var sp := hv.length()
+	if mode == "climb":
+		# upright, facing the trunk
+		var into := Vector3(-sin(climb.ang), 0, -cos(climb.ang))
+		yaw = atan2(into.x, into.z)
+		body_up = body_up.lerp(Vector3.UP, 1.0 - exp(-12.0 * dt)).normalized()
+		forward = forward.lerp(into, 1.0 - exp(-12.0 * dt)).normalized()
+		return
 	if mode == "ground":
 		# the ground step owns the heading; lean into turns, tumble through a roll
 		var f := Vector3(sin(yaw), 0, cos(yaw))
@@ -686,6 +833,8 @@ func _animate(dt: float) -> void:
 			target = Pose.jump_air(vel.y, leap, lead)
 		else:
 			target = Pose.flight(clampf(0.2 + air * 0.55, 0.2, 0.85))
+	elif mode == "climb":
+		target = Pose.climb(climb.cycle)
 	elif mode == "vine":
 		# legs follow the swing: tucked at the bottom, kicking out as it rises
 		var f := Vector3(sin(yaw), 0, cos(yaw))

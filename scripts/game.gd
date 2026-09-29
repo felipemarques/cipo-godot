@@ -6,7 +6,7 @@ extends Node3D
 ## dictionary the player reads.
 
 const SPRINT_SPEED := 7.6
-const STATE_NAMES := {ground = "No chão", air = "No ar", vine = "No cipó", water = "Nadando"}
+const STATE_NAMES := {ground = "No chão", air = "No ar", vine = "No cipó", water = "Nadando", climb = "Escalando"}
 
 var quality: Dictionary # derived from the settings: draw distances and sizes
 var settings: Settings
@@ -44,6 +44,7 @@ var zoom_acc := 0.0
 var walk_toggle := false
 var stroke_t := 0.0
 var last_combo := 0
+var last_deck := -1
 var pending_trick := 0.0
 var ui_t := 0.0
 var hud := {}
@@ -115,6 +116,7 @@ func _build_world() -> void:
 	_status("Fazendo a floresta crescer…")
 	await get_tree().process_frame
 	route = SwingRoute.new()
+	route.plan_trails()
 	forest = Forest.new(route, quality, mats)
 	var forest_node := Node3D.new()
 	forest_node.name = "Forest"
@@ -440,7 +442,7 @@ func spawn() -> void:
 	var a := route.anchors[best]
 	var h: float = route.headings[best]
 	var f := Vector3(sin(h), 0, cos(h))
-	player = Player.new(vines, forest.trunks, a - f * 3.2, h)
+	player = Player.new(vines, forest.trunks, a - f * 3.2, h, route)
 	cam = {yaw = h, pitch = 0.16, dist = 3.7, target = null, idle = 0.0, cur_dist = -1.0, fov = 62.0}
 	vines.reset()
 
@@ -584,7 +586,7 @@ func _camera(dt: float, input: Dictionary) -> void:
 		look = pos + dir
 		fov = 80.0
 	else:
-		var shoulder := 0.5 if p.mode == "ground" or p.mode == "water" else 0.3
+		var shoulder := 0.5 if p.mode == "ground" or p.mode == "water" or p.mode == "climb" else 0.3
 		var dist: float = cam.dist * (1.6 if p.mode == "vine" else (1.35 if p.mode == "air" else (1.15 if p.mode == "ground" and p.speed > 6.0 else 1.0)))
 		var pivot := tg + right * shoulder
 		# pull in when a trunk or the ground is between the hunter and the camera
@@ -592,7 +594,7 @@ func _camera(dt: float, input: Dictionary) -> void:
 		for i in range(1, 21):
 			var d := dist * i / 20.0
 			var q := pivot - dir * d
-			if p.blocked(q) or q.y < Terrain.height(q.x, q.z) + 0.25:
+			if p.blocked(q) or q.y < p.support(q.x, q.z, tg.y - 1.2) + 0.25:
 				free = maxf(0.6, d - 0.35)
 				break
 		if cam.cur_dist < 0.0 or free < cam.cur_dist:
@@ -607,7 +609,7 @@ func _camera(dt: float, input: Dictionary) -> void:
 	if p.shake > 0.0:
 		var s := p.shake * p.shake * 0.12
 		pos += Vector3((randf() - 0.5) * s, -s * 0.8, (randf() - 0.5) * s)
-	pos.y = maxf(pos.y, maxf(Terrain.WATER_LEVEL + (1.1 if p.mode == "water" and not pov else 0.3), Terrain.height(pos.x, pos.z) + 0.3))
+	pos.y = maxf(pos.y, maxf(Terrain.WATER_LEVEL + (1.1 if p.mode == "water" and not pov else 0.3), p.support(pos.x, pos.z, tg.y - 1.2) + 0.3))
 	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-4.0 * dt))
 	camera.fov = cam.fov
 	camera.near = 0.05 if pov else 0.12
@@ -895,6 +897,12 @@ func _hud(dt: float) -> void:
 			_save_records()
 		_toast("%d cipós seguidos" % p.combo, "Recorde" if p.combo == records.combo else "")
 	last_combo = p.combo
+	# arriving at a tree house
+	var deck := p.on_deck() if p.mode == "ground" else -1
+	if deck >= 0 and deck != last_deck:
+		_toast("Casa na árvore", "daqui saem cipós para as outras casas e para o anel")
+	if p.mode == "ground" or p.mode == "water":
+		last_deck = deck
 	hud.toast_t = maxf(0.0, hud.toast_t - dt)
 	hud.toast.modulate.a = clampf(hud.toast_t / 0.4, 0.0, 1.0)
 	if not playing and ready_to_play:
@@ -927,17 +935,32 @@ func _hud(dt: float) -> void:
 ## what the player can do right now
 func _hint() -> String:
 	var p := player
+	var near_vine := p.mode == "ground" and not vines.nearest(p.hands(), Player.GRAB_KEY).is_empty()
+	var near_tree := p.mode == "ground" and not near_vine and p.climbable_near() >= 0
+	var deck := p.on_deck() if p.mode == "ground" else -1
 	if touch != null:
+		if p.mode == "climb":
+			return "Polegar esquerdo sobe, desce e contorna · Saltar pula para longe"
+		if near_tree:
+			return "Toque em Agarrar para escalar" if deck < 0 else "Toque em Agarrar para descer pelo tronco"
 		if p.mode == "ground":
-			return "Toque em Agarrar" if not vines.nearest(p.hands(), Player.GRAB_KEY).is_empty() else "Vá até um cipó"
+			if deck >= 0 and not near_vine:
+				return "Vá até a beira: os cipós das trilhas saem daqui"
+			return "Toque em Agarrar" if near_vine else "Vá até um cipó"
 		if p.mode == "vine":
 			return "Segure Agarrar para subir" if p.vine.r > vines.ropes[p.vine.idx].length - 3.0 else "Balance com o polegar esquerdo · Soltar no alto"
 		if p.mode == "air":
 			return "Grupar gira mais rápido" if p.trick.active else "Mortal! (puxe para trás: de costas)"
 		return "Nade até a margem"
+	if p.mode == "climb":
+		return "W/S sobe e desce · Shift mais rápido · A/D contorna o tronco · Espaço salta para longe"
 	if p.mode == "ground":
-		if not vines.nearest(p.hands(), Player.GRAB_KEY).is_empty():
+		if near_vine:
 			return "Aperte E para agarrar o cipó"
+		if near_tree:
+			return "Aperte E para escalar a árvore" if deck < 0 else "Aperte E para descer pelo tronco"
+		if deck >= 0:
+			return "Vá até a beira da casa: os cipós das trilhas saem daqui"
 		return "Ande até um cipó · Shift corre · Alt ou C anda devagar · Espaço pula"
 	if p.mode == "vine":
 		var over_river := Terrain.WATER_LEVEL - Terrain.height(p.vine.g.x, p.vine.g.z) > 1.5

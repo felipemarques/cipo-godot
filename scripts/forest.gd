@@ -54,6 +54,8 @@ var high: Array = [] # Vector4(x, y, z, margin): points that must stay out of th
 
 var _phi0 := 0.0
 var _dphi := 0.0
+var _segs := {} # trail segments by 40 m cell, each registered wherever it could be the nearest
+const SEG_CELL := 40.0
 
 
 func _init(route_: SwingRoute, quality_: Dictionary, mats_: Dictionary) -> void:
@@ -65,11 +67,21 @@ func _init(route_: SwingRoute, quality_: Dictionary, mats_: Dictionary) -> void:
 	_phi0 = atan2(a0.z, a0.x)
 	_dphi = wrapf(atan2(a1.z, a1.x) - _phi0, -PI, PI)
 	canopy.resize(CANOPY_RES * CANOPY_RES)
+	for seg in route.segments:
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		for i in range(floori((minf(a.x, b.x) - 34.0) / SEG_CELL), floori((maxf(a.x, b.x) + 34.0) / SEG_CELL) + 1):
+			for j in range(floori((minf(a.z, b.z) - 34.0) / SEG_CELL), floori((maxf(a.z, b.z) + 34.0) / SEG_CELL) + 1):
+				var k := Vector2i(i, j)
+				if not _segs.has(k):
+					_segs[k] = []
+				_segs[k].append(seg)
 
 
 # ---------- the corridor ----------
 
-## distance to the polygon of anchors; only the few edges around the point's bearing can be closest
+## distance to the lianas' paths: the ring (only the few edges around the point's bearing can be
+## closest) and the trails
 func path_dist(x: float, z: float) -> float:
 	var n := route.count
 	var k := int(round(wrapf(atan2(z, x) - _phi0, -PI, PI) / _dphi))
@@ -80,6 +92,14 @@ func path_dist(x: float, z: float) -> float:
 		var dx := b.x - a.x
 		var dz := b.z - a.z
 		var t := clampf(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0.0, 1.0)
+		best = minf(best, Vector2(x - a.x - dx * t, z - a.z - dz * t).length())
+	# and the trails out to the tree houses
+	for seg in _segs.get(Vector2i(floori(x / SEG_CELL), floori(z / SEG_CELL)), []):
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		var dx := b.x - a.x
+		var dz := b.z - a.z
+		var t := clampf(((x - a.x) * dx + (z - a.z) * dz) / maxf(dx * dx + dz * dz, 1e-6), 0.0, 1.0)
 		best = minf(best, Vector2(x - a.x - dx * t, z - a.z - dz * t).length())
 	return best
 
@@ -278,17 +298,24 @@ func limb(start: Vector3, az: float, el: float, length: float, r0: float, r1: fl
 
 # ---------- trees ----------
 
-func broadleaf(base: Vector3, height: float, emergent: bool, anchor = null) -> float:
+## a broadleaf tree; `anchors` get a long limb each to hold their vine; `house` makes it a house tree:
+## a straight trunk of known taper (it is climbed) with low buttresses
+func broadleaf(base: Vector3, height: float, emergent: bool, anchors := [], house = null) -> float:
 	var y0 := base.y
 	var H := height
 	var r_base := (0.55 + rand.next() * 0.35) if emergent else (0.22 + rand.next() * 0.18)
 	var trunk_top := H * (0.78 if emergent else 0.72)
 	var lean := Vector3((rand.next() - 0.5) * 0.08, 1, (rand.next() - 0.5) * 0.08)
-	var pts := curve(Vector3(base.x, y0 - 0.6, base.z), lean, trunk_top + 0.6, 9, Vector3.ZERO, 0.04)
+	if house != null:
+		r_base = house.r_base
+		trunk_top = house.trunk_len
+		lean = Vector3.UP
+	var pts := curve(Vector3(base.x, y0 - 0.6, base.z), lean, trunk_top + 0.6, 9, Vector3.ZERO, 0.0 if house != null else 0.04)
 	var radii := []
 	for k in pts.size():
 		radii.append(r_base * (1.0 - 0.5 * k / (pts.size() - 1)))
-	tube(pts, radii, 16 if emergent else 10, K_BARK, 1.0 if emergent else 0.25, 4 + int(rand.next() * 3), rand.next() * 6.0, y0)
+	var buttress := 0.3 if house != null else (1.0 if emergent else 0.25)
+	tube(pts, radii, 16 if emergent else 10, K_BARK, buttress, 4 + int(rand.next() * 3), rand.next() * 6.0, y0)
 	var trunk_at := func(t: float) -> Vector3:
 		var f := t * (pts.size() - 1)
 		var k := mini(pts.size() - 2, int(f))
@@ -297,7 +324,7 @@ func broadleaf(base: Vector3, height: float, emergent: bool, anchor = null) -> f
 	var r_top: float = radii[radii.size() - 1]
 	var n_limbs := (5 + int(rand.next() * 3)) if emergent else (3 + int(rand.next() * 3))
 	var az0 := rand.next() * TAU
-	var min_start_y := route.anchor_height + 3.0 if anchor != null else -1e9
+	var min_start_y := route.anchor_height + 3.0 if not anchors.is_empty() else -1e9
 	for i in n_limbs:
 		var t := 0.72 + rand.next() * 0.28
 		var start: Vector3 = trunk_at.call(t)
@@ -318,12 +345,11 @@ func broadleaf(base: Vector3, height: float, emergent: bool, anchor = null) -> f
 			if not sub.is_empty():
 				leaf_cluster(sub[sub.size() - 1] + Vector3(0, 0.8, 0), R * 0.75, tint)
 	leaf_cluster(pts[pts.size() - 1] + Vector3(0, 2.2, 0), 5.0 if emergent else 3.6, tint)
-	if rand.next() < (0.55 if emergent else 0.3) and not _any_blocked(pts, 1.0):
+	if house == null and rand.next() < (0.55 if emergent else 0.3) and not _any_blocked(pts, 1.0):
 		climber(pts.slice(0, ceili(pts.size() * 0.8)), r_base * 0.75, 2.0 + rand.next() * 3.0)
 
-	# the route limb: reaches out over the corridor to hold the vine
-	if anchor != null:
-		var a: Vector3 = anchor
+	# the route limbs: reach out over the corridor to hold the vines
+	for a: Vector3 in anchors:
 		var bp: Vector3 = trunk_at.call((a.y - 3.2 - y0) / trunk_top)
 		var out := Vector3(a.x - bp.x, 0, a.z - bp.z).normalized()
 		var branch_r := 0.24
@@ -540,15 +566,14 @@ func _grow_hooked(grow: Callable) -> float:
 	return r
 
 
-## the giants that hold the lianas: unique trees on dry ground beside each anchor
+## the giants that hold the lianas: unique trees on dry ground beside each anchor, and the tree houses
 func _route_trees(parent: Node3D) -> void:
 	var A := route.anchors
-	var n := A.size()
-	for k in n:
+	for k in A.size():
+		if route.host[k] >= 0:
+			continue # held by a limb of the house's own tree
 		var a := A[k]
-		var prev := A[(k + n - 1) % n]
-		var next := A[(k + 1) % n]
-		var along := Vector3(next.x - prev.x, 0, next.z - prev.z).normalized()
+		var along: Vector3 = route.along[k]
 		var perp := Vector3(along.z, 0, -along.x)
 		var placed = null
 		# search outwards for dry ground clear of the corridor: sideways first, alternating sides, then
@@ -568,6 +593,9 @@ func _route_trees(parent: Node3D) -> void:
 				for t in route_trees:
 					if Vector2(t.x - x, t.y - z).length() < 5.0:
 						clash = true
+				for h in route.houses:
+					if Vector2(h.x - x, h.z - z).length() < 9.0:
+						clash = true
 				if clash:
 					continue
 				placed = Vector2(x, z)
@@ -578,26 +606,141 @@ func _route_trees(parent: Node3D) -> void:
 		route_trees.append(placed)
 		_begin(true)
 		var base := Vector3(placed.x, Terrain.height(placed.x, placed.y), placed.y)
-		var r := broadleaf(base, 50.0 + rand.next() * 6.0, true, a)
+		var r := broadleaf(base, 50.0 + rand.next() * 6.0, true, [a])
 		hanging_lianas(base.y)
 		route_trunks.append({x = placed.x, z = placed.y, r = r})
 		trunks.append(route_trunks[-1])
-		for c in crowns:
-			_stamp(c[0], c[1], c[2], c[3])
-		# near bark, distant bark, full crowns (no shadow), sparse crowns (they cast the shadow)
-		var near_r: float = quality.bark_near
-		for part in [[bark.commit(mats.bark), 0.0, near_r, true], [bark_low.commit(mats.bark), near_r, quality.bark_range, true],
-				[leaves.commit(mats.leaves), 0.0, 0.0, false], [far.commit(mats.far), 0.0, 0.0, true]]:
-			var mi := MeshInstance3D.new()
-			mi.name = "RouteTree%d" % k
-			mi.mesh = part[0]
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[3] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_range(mi, part[1], part[2])
-			parent.add_child(mi)
-			if part[2] == near_r:
-				nodes.bark_near.append(mi)
-			elif part[1] == near_r:
-				nodes.bark_far.append(mi)
+		_emit_unique(parent, "RouteTree%d" % k)
+	for h in route.houses:
+		var held := []
+		for k in A.size():
+			if route.host[k] == h.index:
+				held.append(A[k])
+		_begin(true)
+		tree_house(h, held)
+		_emit_unique(parent, "TreeHouse%d" % h.index)
+
+
+## a unique tree's meshes: near bark, distant bark, full crowns (no shadow), sparse crowns (they cast
+## the shadow); its crowns darken the canopy map
+func _emit_unique(parent: Node3D, node_name: String) -> void:
+	for c in crowns:
+		_stamp(c[0], c[1], c[2], c[3])
+	var near_r: float = quality.bark_near
+	for part in [[bark.commit(mats.bark), 0.0, near_r, true], [bark_low.commit(mats.bark), near_r, quality.bark_range, true],
+			[leaves.commit(mats.leaves), 0.0, 0.0, false], [far.commit(mats.far), 0.0, 0.0, true]]:
+		var mi := MeshInstance3D.new()
+		mi.name = node_name
+		mi.mesh = part[0]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[3] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_range(mi, part[1], part[2])
+		parent.add_child(mi)
+		if part[2] == near_r:
+			nodes.bark_near.append(mi)
+		elif part[1] == near_r:
+			nodes.bark_far.append(mi)
+
+
+## A tree house: a deck of planks round a straight trunk, with a gap at the trunk to climb through,
+## struts beneath, a thatch of palm fronds on posts, a hammock, and wooden pegs spiralling up the
+## trunk to show it can be climbed. The tree's own limbs hold the first vine of each trail.
+func tree_house(h: Dictionary, held: Array) -> void:
+	var base := Vector3(h.x, h.ground, h.z)
+	broadleaf(base, h.trunk_len / 0.78, true, held, h)
+	var c := Vector3(h.x, 0, h.z)
+	var y: float = h.deck
+	var r_in: float = h.hole_r
+	var r_out := SwingRoute.DECK_R
+	var trunk_r := func(yy: float) -> float: return route.house_radius(h, yy)
+	# the deck: top, underside, outer and inner edges; planks run out from the trunk
+	var segs := 40
+	for band in [[r_in, y, r_out, y, 0], [r_out, y, r_out, y - 0.22, 1], [r_out, y - 0.22, r_in, y - 0.22, 2], [r_in, y - 0.22, r_in, y, 3]]:
+		var v0 := bark.vc()
+		for e in 2:
+			for s in segs + 1:
+				var a := float(s) / segs * TAU
+				var d := Vector3(sin(a), 0, cos(a))
+				var n: Vector3 = [Vector3.UP, d, Vector3.DOWN, -d][band[4]]
+				var r: float = band[0] if e == 0 else band[2]
+				var yy: float = band[1] if e == 0 else band[3]
+				bark.vertex(c + d * r + Vector3(0, yy, 0), n, float(s) / segs, r, 1.0, 4.0)
+		for s in segs:
+			var a := v0 + s
+			var b := a + segs + 1
+			# both faces: seen from above and from below
+			bark.tri(a, b, a + 1)
+			bark.tri(a + 1, b, b + 1)
+			bark.tri(a, a + 1, b)
+			bark.tri(a + 1, b + 1, b)
+	# struts from the trunk out under the deck
+	for i in 6:
+		var a := float(i) / 6.0 * TAU + 0.3
+		var d := Vector3(sin(a), 0, cos(a))
+		var p0: Vector3 = c + d * trunk_r.call(y - 3.2) + Vector3(0, y - 3.2, 0)
+		var p1 := c + d * (r_out * 0.85) + Vector3(0, y - 0.24, 0)
+		tube([p0, p0.lerp(p1, 0.5), p1], [0.13, 0.11, 0.09], 6, K_BARK)
+	# a ring beam under the edge and a low rail log on the side away from the trails
+	var rim := []
+	for s in segs + 1:
+		var a := float(s) / segs * TAU
+		rim.append(c + Vector3(sin(a), 0, cos(a)) * (r_out - 0.1) + Vector3(0, y - 0.3, 0))
+	tube(rim, _radii(rim.size(), 0.11, 0.11), 6, K_BARK)
+	# posts and a conical thatch of palm fronds, open at the sides
+	var posts := 6
+	var tops := []
+	for i in posts:
+		var a := float(i) / posts * TAU + 0.52
+		var d := Vector3(sin(a), 0, cos(a))
+		var p0 := c + d * (r_out - 0.45) + Vector3(0, y, 0)
+		var p1 := p0 + Vector3(0, 2.35, 0)
+		tube([p0, p1], [0.08, 0.07], 6, K_BARK)
+		tops.append(p1)
+	var ring := tops.duplicate()
+	ring.append(tops[0])
+	tube(ring, _radii(ring.size(), 0.07, 0.07), 5, K_BARK)
+	var apex_y := y + 4.7
+	var nf := 40
+	var seed_v := rand.next()
+	for layer in 2:
+		for f in nf:
+			var a := (float(f) + layer * 0.5) / nf * TAU
+			var d := Vector3(sin(a), 0, cos(a))
+			var start: Vector3 = c + d * (trunk_r.call(apex_y) + 0.05) + Vector3(0, apex_y - layer * 0.35, 0)
+			var down := (d * (r_out + 0.3) + Vector3(0, -2.6, 0)).normalized()
+			frond(leaves, start, down, r_out + 0.6, 1.5, 0.25, T_PALM, 5, 0.75, 0.02, seed_v + f * 0.01, 4.0 if layer == 0 else 1.0, 0.1)
+			if f % 3 == 0:
+				frond(far, start, down, r_out + 0.6, 2.4, 0.25, T_PALM, 2, 0.75, 0.02, seed_v, 14.0, 0.1)
+	# a hammock between two posts, striped cotton
+	var ha: Vector3 = tops[0] - Vector3(0, 0.9, 0)
+	var hb: Vector3 = tops[2] - Vector3(0, 0.9, 0)
+	var hv0 := bark.vc()
+	var side := (hb - ha).cross(Vector3.UP).normalized()
+	for k in 13:
+		var t := k / 12.0
+		var p := ha.lerp(hb, t) - Vector3(0, sin(PI * t) * 0.55, 0)
+		var w := 0.1 + 0.28 * sin(PI * t)
+		bark.vertex(p - side * w, Vector3.UP, 0.0, t, 1.0, 5.0)
+		bark.vertex(p + side * w, Vector3.UP, 1.0, t, 1.0, 5.0)
+	for k in 12:
+		var a := hv0 + k * 2
+		bark.tri(a, a + 2, a + 1)
+		bark.tri(a + 1, a + 2, a + 3)
+		bark.tri(a, a + 1, a + 2)
+		bark.tri(a + 1, a + 3, a + 2)
+	# pegs spiralling up the trunk: this one can be climbed
+	var py: float = h.ground + 0.6
+	var pa := 0.0
+	while py < y - 0.3:
+		var d := Vector3(sin(pa), 0, cos(pa))
+		var r0: float = trunk_r.call(py)
+		var p0 := c + d * (r0 - 0.05) + Vector3(0, py, 0)
+		tube([p0, p0 + d * 0.38], [0.045, 0.04], 5, K_BARK)
+		py += 0.55
+		pa += 1.1
+	# the trunk, and above the deck the edge of the gap, are solid
+	route_trunks.append({x = h.x, z = h.z, r = h.r_base * 2.0})
+	route_trunks.append({x = h.x, z = h.z, rc = r_in + 0.3, ymin = y - 0.5})
+	trunks.append_array(route_trunks.slice(-2))
 
 
 func _stamp(x: float, z: float, r: float, w: float) -> void:
@@ -658,6 +801,11 @@ func _scatter(protos: Dictionary) -> void:
 		if not grid.has(k):
 			grid[k] = []
 		grid[k].append(Vector3(t.x, t.y, 7.0))
+	for h in route.houses:
+		var k: Vector2i = key.call(h.x, h.z)
+		if not grid.has(k):
+			grid[k] = []
+		grid[k].append(Vector3(h.x, h.z, 11.0))
 	var free := func(x: float, z: float, r: float) -> bool:
 		var g: Vector2i = key.call(x, z)
 		for i in range(-1, 2):
@@ -708,7 +856,7 @@ func _scatter(protos: Dictionary) -> void:
 		for i in range(-1, 2):
 			for j in range(-1, 2):
 				for t in tgrid.get(g + Vector2i(i, j), []):
-					if Vector2(t.x - x, t.z - z).length() < 4.0 + t.r:
+					if Vector2(t.x - x, t.z - z).length() < 4.0 + t.get("r", t.get("rc", 0.0)):
 						ok = false
 		if ok and _place(rand.pick(protos.mid), x, z):
 			var k := Vector2i(floori(x / 8.0), floori(z / 8.0))

@@ -4,6 +4,8 @@ extends SceneTree
 ##   a scripted player walks to a vine, climbs, and flies vine to vine (at least 3 in a row)
 ##   a tucked front flip lands clean, a back flip is recognised, over-rotating is a fall
 ##   a hard landing in shallow water splashes and never rolls; on dry ground it rolls
+##   a tree house: climb the trunk onto the deck, walk off the edge and fall, climb back down through
+##   the gap, and from the deck catch the first vine of a trail and follow it
 ##
 ##   godot --headless --path . -s tests/logic.gd
 
@@ -45,6 +47,8 @@ func _run(g) -> void:
 	_tricks(g)
 	g.spawn()
 	_water(g)
+	g.spawn()
+	_tree_house(g)
 	print("logic tests: %d ms, %d failed" % [Time.get_ticks_msec() - t0, fails])
 	quit(1 if fails else 0)
 
@@ -231,3 +235,105 @@ func _water(g) -> void:
 	print("   shallow water: %s | dry ground: %s" % [w, d2])
 	check(not w.rolled and w.splashed, "a hard landing in shallow water splashes and does not roll")
 	check(d2.rolled and not d2.splashed, "the same landing on dry ground rolls")
+
+
+func _tree_house(g) -> void:
+	var p: Player = g.player
+	var R: SwingRoute = g.route
+	var h: Dictionary = R.houses[0]
+	var frame := func(i := {}) -> void:
+		g.step(1.0 / 60.0, inp(i))
+	var face := func(pt: Vector3) -> void:
+		var d: Vector3 = pt - p.pos
+		g.cam.yaw = atan2(d.x, d.z)
+	# stand by the trunk, facing it, and take hold
+	var out := Vector3(1, 0, 0)
+	p.mode = "ground"
+	p.pos = Vector3(h.x, 0, h.z) + out * 1.9
+	p.pos.y = Terrain.height(p.pos.x, p.pos.z) + Player.FEET
+	p.speed = 0.0
+	face.call(Vector3(h.x, p.pos.y, h.z))
+	frame.call({grab = true})
+	check(p.mode == "climb", "E by a tree house trunk starts climbing (%s)" % p.mode)
+	var t := 0.0
+	while p.mode == "climb" and t < 20.0:
+		frame.call({move = Vector2(0, 1)})
+		t += 1.0 / 60.0
+	check(p.on_deck() == 0, "climbing up comes out through the gap onto the deck (%.1f s, feet at %.1f, deck %.1f)" % [t, p.pos.y - Player.FEET, h.deck])
+	# walk around on the deck without falling through the gap
+	for k in 90:
+		face.call(p.pos + Vector3(-(p.pos.z - h.z), 0, p.pos.x - h.x))
+		frame.call({move = Vector2(0, 0.5), walk = true})
+	check(p.on_deck() == 0 and p.mode == "ground", "walking round the deck stays on it")
+	# back down through the gap
+	face.call(Vector3(h.x, p.pos.y, h.z))
+	frame.call({grab = true})
+	check(p.mode == "climb", "E by the gap on the deck climbs down")
+	t = 0.0
+	while p.mode == "climb" and t < 20.0:
+		frame.call({move = Vector2(0, -1)})
+		t += 1.0 / 60.0
+	check(p.mode == "ground" and p.pos.y - Player.FEET < h.ground + 0.5, "climbing down reaches the floor (%.1f s)" % t)
+	# up again, then walk off the edge on the side with no vine
+	p.pos = Vector3(h.x, 0, h.z) + out * 1.9
+	p.pos.y = Terrain.height(p.pos.x, p.pos.z) + Player.FEET
+	face.call(Vector3(h.x, p.pos.y, h.z))
+	frame.call({grab = true})
+	while p.mode == "climb":
+		frame.call({move = Vector2(0, 1)})
+	var trail: Array = R.trails[0]
+	var first: int = trail[0]
+	var away := -(R.anchors[first] - Vector3(h.x, R.anchors[first].y, h.z)).normalized()
+	var fell := false
+	for k in 240:
+		face.call(p.pos + away)
+		frame.call({move = Vector2(0, 1)})
+		if p.mode == "air":
+			fell = true
+		if fell and p.mode == "ground":
+			break
+	check(fell and p.mode == "ground" and p.pos.y - Player.FEET < h.ground + 1.5, "walking off the edge falls to the floor")
+	# from the deck, catch the trail's first vine and follow the trail
+	p.pos = Vector3(h.x, h.deck + Player.FEET, h.z) + (R.anchors[first] - Vector3(h.x, R.anchors[first].y, h.z)).normalized() * (SwingRoute.DECK_R - 0.3)
+	p.mode = "ground"
+	p.speed = 0.0
+	face.call(R.anchors[first])
+	for k in 5:
+		frame.call()
+	print("   at the edge: hands %s, rope %s away, feet %.2f deck %.2f" % [p.hands(), g.vines.distance_to(first, p.hands()), p.pos.y - Player.FEET, h.deck])
+	frame.call({grab = true})
+	check(p.mode == "vine" and p.vine.idx == first, "at the edge of the deck, E catches the trail's first vine")
+	var chained := 0
+	for n in range(1, 4):
+		var next: int = trail[n]
+		var cur: int = trail[n - 1]
+		for i in 60 * 25:
+			if p.mode == "vine" and p.vine.idx != cur:
+				break
+			if p.mode != "vine" and p.mode != "air":
+				break
+			if p.mode == "vine":
+				var na: Vector3 = R.anchors[next]
+				var d: Vector3 = na - g.hunter.pelvis
+				g.cam.yaw = atan2(d.x, d.z)
+				var F := Vector3(sin(g.cam.yaw), 0, cos(g.cam.yaw))
+				var v: Vector3 = p.vine.v
+				var go := false
+				if v.dot(F) > 0.0 and v.y > 0.0 and v.length() > 7.0:
+					var pos: Vector3 = p.vine.g
+					var vel := p.launch_velocity(F)
+					var rope: Dictionary = g.vines.ropes[next]
+					for k in 240:
+						vel.y -= 9.81 / 60.0
+						pos += vel / 60.0
+						if Vector2(pos.x - rope.anchor.x, pos.z - rope.anchor.z).length() < 0.8 and pos.y < rope.anchor.y - 3.0 and pos.y > rope.anchor.y - rope.length:
+							go = true
+							break
+				frame.call({move = Vector2(0, 1.0 if v.dot(F) >= 0.0 else -1.0), jump = go, climb = 1.0 if p.vine.r > 12.0 else 0.0})
+			else:
+				frame.call()
+		if p.mode == "vine" and p.vine.idx == next:
+			chained += 1
+		else:
+			break
+	check(chained >= 2, "the trail's vines can be followed (%d of 3)" % chained)

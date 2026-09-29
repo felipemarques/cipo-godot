@@ -37,6 +37,20 @@ void fragment() {
 	} else if (kind == 2) {
 		float twist = ss(0.3, 0.7, abs(fract(u * 2.0 + h * 1.4) - 0.5) * 2.0);
 		alb = mix(vec3(0.07, 0.05, 0.03), vec3(0.15, 0.12, 0.06), twist);
+	} else if (kind == 4) {
+		// split planks of the tree house deck, laid out from the trunk
+		float board = u * 44.0;
+		float seam = ss(0.06, 0.0, abs(fract(board) - 0.5) - 0.44);
+		float grain = vnoise(vec2(floor(board) * 7.3, h * 9.0)) * 0.5 + vnoise(vec2(board * 3.0, h * 30.0)) * 0.3;
+		alb = mix(vec3(0.3, 0.21, 0.12), vec3(0.45, 0.33, 0.19), grain) * (0.8 + 0.25 * hash21(vec2(floor(board), 3.0)));
+		alb *= 1.0 - 0.7 * seam;
+		rough = 0.8;
+	} else if (kind == 5) {
+		// cotton hammock, stripes of urucum red and undyed white
+		float stripe = step(0.5, fract(u * 5.0 + 0.25));
+		alb = mix(vec3(0.62, 0.58, 0.5), vec3(0.45, 0.05, 0.02), stripe);
+		rough = 0.9;
+		spec = 0.1;
 	} else {
 		alb = vec3(0.08, 0.15, 0.04) * (0.8 + 0.3 * vnoise(vec2(u * 5.0, h * 4.0)));
 		rough = 0.5;
