@@ -62,6 +62,26 @@ func _shots() -> void:
 	var p: Player = game.player
 	# settle exposure
 	await frames(90)
+	if "--menu" in OS.get_cmdline_user_args():
+		game.open_menu()
+		for t in game.menu.tabs.get_tab_count():
+			game.menu.tabs.current_tab = t
+			await frames(20)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out.path_join("menu-%d.png" % t))
+		# presets: how each one looks and runs from the same spot
+		game.menu.close()
+		for preset in Settings.PRESETS:
+			game.settings.apply_preset(preset)
+			game.apply_settings()
+			await shot("preset-" + preset)
+		game.settings.values.auto_exposure = false
+		game.apply_settings()
+		await shot("exposure-fixed")
+		game.settings.values.brightness = 1.0
+		game.apply_settings()
+		await shot("exposure-fixed-plus1")
+		return
 	if "--water-debug" in OS.get_cmdline_user_args():
 		var x := 30.0
 		p.mode = "water"

@@ -31,7 +31,13 @@ var route: SwingRoute
 var quality: Dictionary
 var mats: Dictionary
 
-var trunks: Array = [] # {x, z, r} for collisions
+var trunks: Array = [] # {x, z, r} for collisions (the visible trees)
+var route_trunks: Array = []
+var canopy_base := PackedFloat32Array() # the route trees' crowns
+var records: Array = [] # every scattered tree: {xf, rank, trunk, foot}
+var groups: Array = [] # {nodes, ranks}: MultiMeshes whose instances share one rank order
+var nodes := {bark_near = [], bark_far = [], crown = [], shadow = [], plant = []}
+var density := Vector2(1.0, 1.0) # trees, understorey plants
 var route_trees: Array = []
 var hooks: Array = []
 var canopy := PackedFloat32Array()
@@ -511,12 +517,15 @@ func build(parent: Node3D) -> void:
 	var t1 := Time.get_ticks_msec()
 
 	_route_trees(parent)
+	canopy_base = canopy.duplicate()
 	var t2 := Time.get_ticks_msec()
 	_scatter(protos)
 	var t3 := Time.get_ticks_msec()
 	for family in protos:
 		for p in protos[family]:
 			_instance(parent, p)
+	apply_ranges(quality.lod_far, quality.bark_near, quality.bark_range, quality.under_range, quality.shadow_distance)
+	apply_density(1.0, 1.0)
 	print("forest: prototypes %d ms, route trees %d ms, scatter %d ms, nodes %d ms, trunks %d" % [t1 - t0, t2 - t1, t3 - t2, Time.get_ticks_msec() - t3, trunks.size()])
 
 
@@ -571,7 +580,8 @@ func _route_trees(parent: Node3D) -> void:
 		var base := Vector3(placed.x, Terrain.height(placed.x, placed.y), placed.y)
 		var r := broadleaf(base, 50.0 + rand.next() * 6.0, true, a)
 		hanging_lianas(base.y)
-		trunks.append({x = placed.x, z = placed.y, r = r})
+		route_trunks.append({x = placed.x, z = placed.y, r = r})
+		trunks.append(route_trunks[-1])
 		for c in crowns:
 			_stamp(c[0], c[1], c[2], c[3])
 		# near bark, distant bark, full crowns (no shadow), sparse crowns (they cast the shadow)
@@ -584,6 +594,10 @@ func _route_trees(parent: Node3D) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[3] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_range(mi, part[1], part[2])
 			parent.add_child(mi)
+			if part[2] == near_r:
+				nodes.bark_near.append(mi)
+			elif part[1] == near_r:
+				nodes.bark_far.append(mi)
 
 
 func _stamp(x: float, z: float, r: float, w: float) -> void:
@@ -621,21 +635,16 @@ func _place(p: Dictionary, x: float, z: float, scale_range := Vector2(0.85, 1.15
 		var key := Vector2i(floori(x / CELL), floori(z / CELL))
 		if not p.cells.has(key):
 			p.cells[key] = []
-		p.cells[key].append(xf)
+		# the rank decides which trees stay when the density is turned down
+		var rec := {xf = xf, rank = rand.next(), trunk = null, foot = null}
+		p.cells[key].append(rec)
 		if p.kind != "plant":
-			p.far_xf.append(xf)
+			p.far_xf.append(rec)
+			rec.foot = p.foot
 			if p.trunk_r > 0.0:
-				trunks.append({x = x, z = z, r = p.trunk_r * s})
-			# canopy footprint
-			var cell := Terrain.WORLD_HALF * 2.0 / CANOPY_RES
-			var ci := floori((x + Terrain.WORLD_HALF) / cell)
-			var cj := floori((z + Terrain.WORLD_HALF) / cell)
-			for j in 9:
-				for i in 9:
-					var gi := ci + i - 4
-					var gj := cj + j - 4
-					if gi >= 0 and gj >= 0 and gi < CANOPY_RES and gj < CANOPY_RES:
-						canopy[gj * CANOPY_RES + gi] += p.foot[j * 9 + i]
+				rec.trunk = {x = x, z = z, r = p.trunk_r * s}
+				trunks.append(rec.trunk)
+			records.append(rec)
 		return true
 	return false
 
@@ -659,7 +668,7 @@ func _scatter(protos: Dictionary) -> void:
 		return true
 	var ring_r := route.ring_radius
 	var LIMIT := Terrain.WORLD_HALF * 0.86
-	var attempts := int(26000 * quality.forest)
+	var attempts := 26000
 	for attempt in attempts:
 		var x := (rand.next() * 2.0 - 1.0) * LIMIT
 		var z := (rand.next() * 2.0 - 1.0) * LIMIT
@@ -689,7 +698,7 @@ func _scatter(protos: Dictionary) -> void:
 		if not tgrid.has(k):
 			tgrid[k] = []
 		tgrid[k].append(t)
-	for attempt in int(7000 * quality.forest):
+	for attempt in 7000:
 		var x := (rand.next() * 2.0 - 1.0) * LIMIT * 0.8
 		var z := (rand.next() * 2.0 - 1.0) * LIMIT * 0.8
 		if absf(Vector2(x, z).length() - ring_r) > 120.0 or Terrain.in_water(x, z, 0.3):
@@ -708,7 +717,7 @@ func _scatter(protos: Dictionary) -> void:
 			tgrid[k].append({x = x, z = z, r = 0.5})
 
 	# --- understorey plants on a jittered grid ---
-	var step := 3.6 / sqrt(quality.under)
+	var step := 3.6
 	var gx := -280.0
 	while gx < 280.0:
 		var gz := -280.0
@@ -725,65 +734,65 @@ func _scatter(protos: Dictionary) -> void:
 		gx += step
 
 
-## MultiMesh nodes: geometry per cell (so the camera culls it), far crowns in one batch.
+## MultiMesh nodes: geometry per cell (so the camera culls it), far crowns in big blocks.
 ##   bark      full trunks up close, the low version farther out (dithered hand-over)
 ##   leaves    full crowns up close, faded out by distance in the shader; no shadow
 ##   shadow    the sparse far crowns cast the canopy's shadow — a fraction of the cards
+## Every list is sorted by rank, so a lower density simply draws fewer instances of each.
 func _instance(parent: Node3D, p: Dictionary) -> void:
 	var plant_kind: bool = p.kind == "plant"
-	var near_r: float = quality.bark_near
 	for key in p.cells:
 		var list: Array = p.cells[key]
+		list.sort_custom(func(a, b): return a.rank < b.rank)
 		var center := Vector3((key.x + 0.5) * CELL, 0, (key.y + 0.5) * CELL)
-		if plant_kind:
-			for mesh in [p.bark, p.leaves]:
-				if mesh.get_surface_count() == 0:
-					continue
-				var mmi := _multimesh(mesh, list, center)
+		var group := {nodes = [], ranks = _ranks(list), plant = plant_kind}
+		var parts := [[p.bark, "plant"], [p.leaves, "plant"]] if plant_kind else [[p.bark, "bark_near"], [p.bark_low, "bark_far"], [p.leaves, "crown"], [p.far, "shadow"]]
+		for part in parts:
+			var mesh: ArrayMesh = part[0]
+			if mesh.get_surface_count() == 0:
+				continue
+			var mmi := _multimesh(mesh, list, center)
+			if part[1] == "plant" or part[1] == "crown":
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				_range(mmi, 0.0, quality.under_range + CELL * 0.7)
-				parent.add_child(mmi)
-			continue
-		var bark_near := _multimesh(p.bark, list, center)
-		_range(bark_near, 0.0, near_r)
-		parent.add_child(bark_near)
-		if p.bark_low.get_surface_count() > 0:
-			var bark_far := _multimesh(p.bark_low, list, center)
-			_range(bark_far, near_r, quality.bark_range)
-			parent.add_child(bark_far)
-		var crown := _multimesh(p.leaves, list, center)
-		crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_range(crown, 0.0, quality.lod_far + CELL * 0.7)
-		parent.add_child(crown)
-		if p.far.get_surface_count() > 0:
-			var shadow := _multimesh(p.far, list, center)
-			shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-			_range(shadow, 0.0, quality.shadow_distance + CELL * 0.7)
-			parent.add_child(shadow)
+			elif part[1] == "shadow":
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			nodes[part[1]].append(mmi)
+			group.nodes.append(mmi)
+			parent.add_child(mmi)
+		groups.append(group)
 	if p.far == null or p.far.get_surface_count() == 0:
 		return
 	# the sparse crowns in big blocks: few draw calls, still culled behind the camera
 	var blocks := {}
-	for xf in p.far_xf:
-		var key := Vector2i(floori(xf.origin.x / FAR_BLOCK), floori(xf.origin.z / FAR_BLOCK))
+	for rec in p.far_xf:
+		var key := Vector2i(floori(rec.xf.origin.x / FAR_BLOCK), floori(rec.xf.origin.z / FAR_BLOCK))
 		if not blocks.has(key):
 			blocks[key] = []
-		blocks[key].append(xf)
+		blocks[key].append(rec)
 	for key in blocks:
-		var mmi := _multimesh(p.far, blocks[key], Vector3((key.x + 0.5) * FAR_BLOCK, 0, (key.y + 0.5) * FAR_BLOCK))
+		var list: Array = blocks[key]
+		list.sort_custom(func(a, b): return a.rank < b.rank)
+		var mmi := _multimesh(p.far, list, Vector3((key.x + 0.5) * FAR_BLOCK, 0, (key.y + 0.5) * FAR_BLOCK))
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		groups.append({nodes = [mmi], ranks = _ranks(list), plant = false})
 		parent.add_child(mmi)
+
+
+func _ranks(list: Array) -> PackedFloat32Array:
+	var r := PackedFloat32Array()
+	for rec in list:
+		r.append(rec.rank)
+	return r
 
 
 ## visible between `begin` and `end` metres (0: unbounded), handing over with a dithered fade
 func _range(g: GeometryInstance3D, begin: float, end: float) -> void:
 	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	if begin > 0.0:
-		g.visibility_range_begin = begin
-		g.visibility_range_begin_margin = 20.0
-	if end > 0.0:
-		g.visibility_range_end = end
-		g.visibility_range_end_margin = 20.0
+	g.visibility_range_begin = begin
+	g.visibility_range_begin_margin = 20.0 if begin > 0.0 else 0.0
+	g.visibility_range_end = end
+	g.visibility_range_end_margin = 20.0 if end > 0.0 else 0.0
 
 
 func _multimesh(mesh: ArrayMesh, list: Array, center: Vector3) -> MultiMeshInstance3D:
@@ -792,12 +801,55 @@ func _multimesh(mesh: ArrayMesh, list: Array, center: Vector3) -> MultiMeshInsta
 	mm.mesh = mesh
 	mm.instance_count = list.size()
 	for i in list.size():
-		var xf: Transform3D = list[i]
+		var xf: Transform3D = list[i].xf
 		mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - center))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.position = center
 	return mmi
+
+
+## how far each kind of geometry is drawn (metres from the camera to its cell)
+func apply_ranges(leaf_far: float, bark_near: float, bark_range: float, under_range: float, shadow_distance: float) -> void:
+	for n in nodes.bark_near:
+		_range(n, 0.0, bark_near)
+	for n in nodes.bark_far:
+		_range(n, bark_near, bark_range)
+	for n in nodes.crown:
+		_range(n, 0.0, leaf_far + CELL * 0.7)
+	for n in nodes.shadow:
+		_range(n, 0.0, shadow_distance + CELL * 0.7)
+	for n in nodes.plant:
+		_range(n, 0.0, under_range + CELL * 0.7)
+
+
+## thin the forest: each MultiMesh draws only its instances ranked below the density; the trunks
+## to collide with and the canopy shade follow
+func apply_density(trees: float, plants: float) -> void:
+	density = Vector2(trees, plants)
+	for g in groups:
+		var count: int = g.ranks.bsearch(plants if g.plant else trees)
+		for n in g.nodes:
+			n.multimesh.visible_instance_count = count
+	trunks = route_trunks.duplicate()
+	canopy = canopy_base.duplicate()
+	var cell := Terrain.WORLD_HALF * 2.0 / CANOPY_RES
+	for rec in records:
+		if rec.rank >= trees:
+			continue
+		if rec.trunk != null:
+			trunks.append(rec.trunk)
+		var ci := floori((rec.xf.origin.x + Terrain.WORLD_HALF) / cell)
+		var cj := floori((rec.xf.origin.z + Terrain.WORLD_HALF) / cell)
+		var foot: PackedFloat32Array = rec.foot
+		for j in 9:
+			var gj := cj + j - 4
+			if gj < 0 or gj >= CANOPY_RES:
+				continue
+			for i in 9:
+				var gi := ci + i - 4
+				if gi >= 0 and gi < CANOPY_RES:
+					canopy[gj * CANOPY_RES + gi] += foot[j * 9 + i]
 
 
 ## canopy density as a texture the shaders read for sky occlusion under the crowns

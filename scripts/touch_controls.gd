@@ -6,7 +6,9 @@ extends Control
 
 const RADIUS := 58.0 # stick travel in pixels at 1× scale
 
-var scale_k := 1.0
+signal menu_pressed
+
+var scale_k := 1.0 # the interface is already scaled by the window's content scale
 var stick := {} # {id, origin, value}
 var look_id := -1
 var look_last := Vector2.ZERO
@@ -27,7 +29,6 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	scale_k = clampf(DisplayServer.screen_get_scale(), 1.0, 3.0)
 	_base = _circle(RADIUS * 2.0 * scale_k, Color(1, 1, 1, 0.08))
 	_knob = _circle(RADIUS * 0.8 * scale_k, Color(1, 1, 1, 0.3))
 	_base.add_child(_knob)
@@ -53,7 +54,18 @@ func _ready() -> void:
 		b.add_theme_stylebox_override("normal", sb)
 		add_child(b)
 		buttons[spec[0]] = b
+	# the menu, top right
+	var m := Button.new()
+	m.text = "☰"
+	m.focus_mode = Control.FOCUS_NONE
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.custom_minimum_size = Vector2(56, 48)
+	m.size = m.custom_minimum_size
+	m.add_theme_font_size_override("font_size", 24)
+	add_child(m)
+	buttons["menu"] = m
 	get_viewport().size_changed.connect(_layout)
+	_layout()
 	set_mode("ground")
 
 
@@ -61,7 +73,10 @@ func _layout() -> void:
 	for act in buttons:
 		var b: Button = buttons[act]
 		var spec := {jump = Vector2(-120, -120), grab = Vector2(-240, -80), down = Vector2(-240, -190), tuck = Vector2(-120, -240)}
-		b.position = get_viewport_rect().size + spec[act] * scale_k - b.size * 0.5
+		if act == "menu":
+			b.position = Vector2(get_viewport_rect().size.x - b.size.x - 14, 14)
+		else:
+			b.position = get_viewport_rect().size + spec[act] * scale_k - b.size * 0.5
 
 
 func _circle(d: float, c: Color) -> Panel:
@@ -91,7 +106,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var act := _button_at(event.position)
-			if act != "":
+			if act == "menu":
+				menu_pressed.emit()
+			elif act != "":
 				if not held.values().has(act):
 					hits[act] = true
 				held[event.index] = act

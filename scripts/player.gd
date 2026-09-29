@@ -96,6 +96,12 @@ func ground(x: float, z: float) -> float:
 	return Terrain.height(x, z)
 
 
+## the trunks to collide with (the forest density can change while playing)
+func set_trunks(trunks: Array) -> void:
+	cells = {}
+	_trunk_grid(trunks)
+
+
 func _trunk_grid(trunks: Array) -> void:
 	for t in trunks:
 		var r := minf(t.r * 0.55, 1.9) + 0.28

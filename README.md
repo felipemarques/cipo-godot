@@ -26,15 +26,52 @@ Para abrir no editor, acrescente `-e`. Para testar o perfil de celular no PC, ac
 | Olhos do caçador | V | R3 |
 | Recomeçar | R | Back |
 | Hora do dia | [ ] | — |
+| Câmera lenta · pausa | T · P | — |
+| Som | M | — |
 | Tela cheia | F11 | — |
+| Menu | Esc | Start |
 
-No celular aparecem um analógico flutuante à esquerda, arrasto de câmera à direita e botões que mudam conforme o que o caçador está fazendo.
+No celular aparecem:
+
+- um analógico flutuante à esquerda;
+- arrasto de câmera à direita;
+- botões que mudam conforme o que o caçador está fazendo;
+- o botão ☰, que abre o menu.
+
+## Menu
+
+O menu abre com Esc, com Start no controle ou com ☰ no celular, e também pelo botão Opções da tela inicial. Tudo se aplica na hora, com o jogo visível atrás. As escolhas ficam salvas em `user://settings.cfg`.
+
+- **Jogo:**
+  - som da floresta e volume;
+  - olhos do caçador;
+  - câmera lenta;
+  - sensibilidade e inversão da câmera;
+  - tela cheia e painel;
+  - zerar os recordes.
+- **Luz:**
+  - hora do dia, brilho, exposição automática, contraste e saturação;
+  - neblina, raios de sol e vento.
+- **Qualidade:**
+  - predefinições Baixa, Média, Alta e Ultra;
+  - resolução 3D (com FSR) e resolução dinâmica;
+  - suavização: MSAA 2x/4x, TAA ou FSR 2;
+  - limite de quadros e VSync;
+  - sombras, SSAO, neblina volumétrica e bloom;
+  - reflexos na água;
+  - densidade das árvores, vegetação rasteira e distância das copas.
+- **Controles:** a tabela de teclas e botões.
+
+A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e só as que ficam abaixo da densidade escolhida são desenhadas. As colisões com os troncos e a sombra das copas acompanham a mudança.
 
 ## Estrutura
 
 | Arquivo | O que faz |
 |---|---|
-| `scripts/game.gd` | Monta o mundo, ambiente e luz, câmera no estilo GTA, entrada, HUD, recordes e resolução dinâmica |
+| `scripts/game.gd` | Monta o mundo, ambiente e luz, câmera no estilo GTA, entrada, HUD, recordes e resolução dinâmica; aplica as configurações |
+| `scripts/settings.gd` | Configurações, predefinições de qualidade, salvar e carregar |
+| `scripts/menu.gd` | O menu de pausa |
+| `scripts/jungle.gd` | O som da floresta, sintetizado ao carregar (insetos, pássaros, vento, cipó, respingos, passos) |
 | `scripts/player.gd` | O controle do jogador: chão, ar, cipó e água; mortais, parafusos e julgamento do pouso (mesmos números da versão web) |
 | `scripts/pose.gd` | Esqueleto de 18 ossos, poses procedurais, cinemática direta e IK das pernas |
 | `scripts/hunter.gd` | O corpo do caçador: uma malha por osso, gerada por código |
@@ -46,35 +83,31 @@ No celular aparecem um analógico flutuante à esquerda, arrasto de câmera à d
 | `scripts/touch_controls.gd` | Controles de toque |
 | `shaders/` | Terreno, casca, folhas, caçador, rio (refração, reflexo em espaço de tela, correnteza, espuma) e o atlas de folhas |
 | `tests/logic.gd` | Testes de lógica sem janela: bot que encadeia cipós, mortais, pouso na água |
-| `tests/shots.tscn` | Screenshots de várias situações (precisa de GPU) |
+| `tests/shots.tscn` | Screenshots de várias situações; com `--menu`, as abas do menu e as predefinições (precisa de GPU) |
 | `tests/bench.tscn` | Quanto cada parte custa na GPU |
 
 ## Testes
 
 ```bash
 G=~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64
-$G --headless --path . -s tests/logic.gd
-$G --path . tests/shots.tscn -- /tmp/shots
-$G --path . tests/bench.tscn
+$G --headless --path . -s tests/logic.gd -- --defaults
+$G --path . tests/shots.tscn -- /tmp/shots --defaults
+$G --path . tests/shots.tscn -- /tmp/shots --defaults --menu
+$G --path . tests/bench.tscn -- --defaults
 ```
 
 ## Desempenho
 
-Numa GTX 1650, em 1280×720, a GPU leva cerca de 22 ms por quadro com tudo ligado:
+Numa GTX 1650, em 1280×720, a GPU leva cerca de 22 ms por quadro no perfil Alta.
 
-- fog volumétrico com raios de sol;
-- sombras em 2 cascatas;
-- SSAO;
-- MSAA 2x;
-- reflexos no rio.
+A resolução dinâmica reduz a resolução 3D (o FSR 1 reamostra a imagem) quando o quadro passa do tempo de um quadro a 60 fps, ou ao limite escolhido. O HUD mostra o fps e a resolução atual.
 
-A resolução dinâmica reduz a resolução 3D (o FSR 1 reamostra a imagem) quando o quadro passa de 20 ms. O HUD mostra o fps e a resolução atual.
+No celular, o jogo começa em Média. SSAO e neblina volumétrica ficam desligadas, porque o renderizador Mobile não tem.
 
-O perfil de celular reduz a floresta, as distâncias de detalhe e os passos do reflexo, e desliga o fog volumétrico, que o renderizador Mobile não tem.
+`--defaults` roda com as configurações padrão e não grava configurações nem recordes, para os testes não mexerem no que é seu.
 
 ## Ainda não portado
 
-- O som da floresta.
 - As folhas que descem o rio.
 - Parte dos respingos, como o spray e as gotas que escorrem do corpo.
 - O personagem com esqueleto e animações de mocap (Meshy + Mixamo). O caçador procedural é provisório.

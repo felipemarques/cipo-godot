@@ -5,16 +5,15 @@ extends Node3D
 ## Keyboard/mouse, gamepad (Xbox layout) and, on phones, touch controls all feed the same input
 ## dictionary the player reads.
 
-const QUALITY := {
-	desktop = {name = "desktop", forest = 1.0, under = 1.0, lod_near = 90.0, lod_far = 120.0, bark_near = 100.0, bark_range = 240.0,
-		under_range = 60.0, ssr_steps = 24, atlas = 512, volumetric = true, shadow_distance = 100.0},
-	mobile = {name = "mobile", forest = 0.6, under = 0.45, lod_near = 50.0, lod_far = 70.0, bark_near = 70.0, bark_range = 180.0,
-		under_range = 35.0, ssr_steps = 16, atlas = 256, volumetric = false, shadow_distance = 60.0},
-}
 const SPRINT_SPEED := 7.6
 const STATE_NAMES := {ground = "No chão", air = "No ar", vine = "No cipó", water = "Nadando"}
 
-var quality: Dictionary
+var quality: Dictionary # derived from the settings: draw distances and sizes
+var settings: Settings
+var mobile := false
+var menu: GameMenu
+var jungle: Jungle
+var attrs: CameraAttributesPractical
 var route: SwingRoute
 var forest: Forest
 var vines: Vines
@@ -54,20 +53,36 @@ var event_log: Array = [] # every player event, for tests
 
 
 func _ready() -> void:
-	quality = QUALITY.mobile if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") else QUALITY.desktop
-	for arg in OS.get_cmdline_user_args():
-		if arg == "--mobile":
-			quality = QUALITY.mobile
+	mobile = OS.has_feature("mobile") or "--mobile" in OS.get_cmdline_user_args()
+	settings = Settings.new(mobile)
+	if "--defaults" in OS.get_cmdline_user_args():
+		settings.persist = false
+	else:
+		settings.load_file()
+	quality = _derive()
+	hours = settings.values.hour
+	if OS.has_feature("mobile"):
+		# phones have tiny pixels: scale the whole interface
+		get_tree().root.content_scale_factor = clampf(DisplayServer.screen_get_dpi() / 160.0 * 0.75, 1.0, 3.0)
 	_setup_input()
 	_build_hud()
+	jungle = Jungle.new()
+	add_child(jungle)
 	_status("Tecendo as folhas…")
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await _build_world()
 	_load_records()
+	menu = GameMenu.new(self, settings, mobile)
+	menu.closed.connect(_menu_closed)
+	hud.layer.add_child(menu)
+	apply_settings()
 	ready_to_play = true
 	hud.loading.hide()
 	hud.start.show()
+	hud.start_buttons.show()
+	hud.root.theme = menu.theme
+	hud.start_buttons.get_child(0).grab_focus()
 
 
 # ---------- building ----------
@@ -123,8 +138,9 @@ func _build_world() -> void:
 	camera.fov = 62.0
 	add_child(camera)
 	camera.make_current()
-	if OS.has_feature("mobile") or quality.name == "mobile":
+	if mobile:
 		touch = TouchControls.new()
+		touch.menu_pressed.connect(open_menu)
 		hud.layer.add_child(touch)
 	spawn()
 	set_time(hours)
@@ -192,8 +208,6 @@ func _build_water() -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	water_mat = ShaderMaterial.new()
 	water_mat.shader = load("res://shaders/water.gdshader")
-	water_mat.set_shader_parameter("ssr_steps", quality.ssr_steps)
-	water_mat.set_shader_parameter("step_grow", 1.24 if quality.ssr_steps >= 24 else 1.36)
 	mesh.surface_set_material(0, water_mat)
 	var mi := MeshInstance3D.new()
 	mi.name = "River"
@@ -224,7 +238,7 @@ func _build_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 6.0
-	env.ssao_enabled = quality.name == "desktop"
+	env.ssao_enabled = not mobile
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 2.0
 	env.glow_enabled = true
@@ -242,17 +256,16 @@ func _build_environment() -> void:
 	env.fog_aerial_perspective = 0.5
 	env.fog_height = 5.0
 	env.fog_height_density = 0.006
-	if quality.volumetric:
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = 0.0035
-		env.volumetric_fog_albedo = Color(0.85, 0.92, 0.85)
-		env.volumetric_fog_anisotropy = 0.7
-		env.volumetric_fog_length = 90.0
-		env.volumetric_fog_sky_affect = 0.0
-		env.volumetric_fog_ambient_inject = 0.1
+	# switched on by the settings (Forward+ only)
+	env.volumetric_fog_density = 0.0035
+	env.volumetric_fog_albedo = Color(0.85, 0.92, 0.85)
+	env.volumetric_fog_anisotropy = 0.7
+	env.volumetric_fog_length = 90.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_ambient_inject = 0.1
 	var we := WorldEnvironment.new()
 	we.environment = env
-	var attrs := CameraAttributesPractical.new()
+	attrs = CameraAttributesPractical.new()
 	attrs.auto_exposure_enabled = true
 	attrs.auto_exposure_scale = 0.22
 	attrs.auto_exposure_speed = 1.2
@@ -272,6 +285,99 @@ func _build_environment() -> void:
 	add_child(sun)
 
 
+# ---------- settings ----------
+
+## draw distances and sizes that follow from the quality settings
+func _derive() -> Dictionary:
+	var s := settings.values
+	var leaf: float = s.leaf_dist
+	var shadow: Array = Settings.SHADOWS[s.shadows]
+	return {name = "mobile" if mobile else "desktop", lod_far = leaf, lod_near = leaf - 30.0, bark_near = maxf(50.0, leaf - 20.0),
+		bark_range = leaf * 2.0, under_range = clampf(leaf * 0.5, 30.0, 75.0), shadow_distance = shadow[1] if shadow.size() > 0 else 50.0,
+		atlas = 256 if mobile else 512, ssr_steps = Settings.WATER_STEPS[s.water]}
+
+
+## push the settings into the world; `key` names the one that changed ("" applies everything)
+func apply_settings(key := "") -> void:
+	var s := settings.values
+	var all := key == ""
+	quality = _derive()
+	# light
+	if all or key == "hour":
+		set_time(s.hour)
+	env.tonemap_exposure = pow(2.0, s.brightness)
+	attrs.auto_exposure_enabled = s.auto_exposure
+	env.adjustment_enabled = true
+	env.adjustment_contrast = s.contrast
+	env.adjustment_saturation = s.saturation
+	env.fog_density = 0.0028 * s.fog
+	env.fog_height_density = 0.006 * s.fog
+	env.volumetric_fog_density = 0.0035 * s.fog
+	env.fog_sun_scatter = 0.15 * s.sunrays
+	sun.light_volumetric_fog_energy = 1.4 * s.sunrays
+	wind.z = s.wind
+	# game
+	jungle.set_enabled(s.sound, s.volume)
+	hud.stats.visible = s.hud
+	if not mobile and (all or key == "fullscreen"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if s.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	# image
+	var vp := get_viewport()
+	var aa: String = s.aa
+	vp.msaa_3d = Viewport.MSAA_2X if aa == "msaa2" else (Viewport.MSAA_4X if aa == "msaa4" else Viewport.MSAA_DISABLED)
+	vp.use_taa = aa == "taa"
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if aa == "fsr2" else Viewport.SCALING_3D_MODE_FSR
+	if all or key in ["scale", "dynamic", "aa"]:
+		vp.scaling_3d_scale = s.scale
+		settle = 0.0
+	Engine.max_fps = s.fps_limit
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED)
+	# light and shadow
+	var sh: Array = Settings.SHADOWS[s.shadows]
+	sun.shadow_enabled = sh.size() > 0
+	if sh.size() > 0:
+		sun.directional_shadow_mode = sh[0]
+		sun.directional_shadow_max_distance = sh[1]
+		RenderingServer.directional_shadow_atlas_set_size(sh[2], true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(sh[3])
+	env.ssao_enabled = s.ssao and not mobile
+	env.volumetric_fog_enabled = s.volumetric and not mobile
+	env.glow_enabled = s.glow
+	water_mat.set_shader_parameter("ssr_steps", quality.ssr_steps)
+	water_mat.set_shader_parameter("step_grow", 1.24 if quality.ssr_steps >= 24 else 1.36)
+	# the forest
+	for m in [["leaves", quality.lod_near, quality.lod_far], ["far", quality.lod_near, quality.lod_far], ["under", quality.under_range - 15.0, quality.under_range]]:
+		mats[m[0]].set_shader_parameter("lod_near", m[1])
+		mats[m[0]].set_shader_parameter("lod_far", m[2])
+	if all or key in ["leaf_dist", "shadows"]:
+		forest.apply_ranges(quality.lod_far, quality.bark_near, quality.bark_range, quality.under_range, quality.shadow_distance)
+	if all or key in ["forest", "plants"]:
+		forest.apply_density(s.forest, s.plants)
+		player.set_trunks(forest.trunks)
+		RenderingServer.global_shader_parameter_set("canopy_map", forest.canopy_texture())
+
+
+func open_menu() -> void:
+	if menu == null or menu.visible:
+		return
+	paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if touch != null:
+		touch.hide()
+	hud.start.hide()
+	menu.open()
+
+
+func _menu_closed() -> void:
+	paused = false
+	if not playing:
+		hud.start.show()
+	elif touch != null:
+		touch.show()
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 # ---------- time of day ----------
 
 static func sun_direction(h: float) -> Vector3:
@@ -284,6 +390,7 @@ static func sun_direction(h: float) -> Vector3:
 
 func set_time(h: float) -> void:
 	hours = clampf(h, 6.2, 17.8)
+	settings.values.hour = hours
 	var d := sun_direction(hours)
 	sun.look_at_from_position(Vector3.ZERO, -d, Vector3.UP if absf(d.y) < 0.99 else Vector3.BACK)
 	# sunlight through the air: red passes, blue scatters away at low sun
@@ -335,20 +442,24 @@ func _process(delta: float) -> void:
 func _adapt(delta: float) -> void:
 	avg_ms = avg_ms * 0.94 + delta * 1000.0 * 0.06
 	settle += delta
-	if settle < 1.5:
+	if settle < 1.5 or not settings.values.dynamic or menu.visible:
 		return
+	# aim for the frame rate cap (60 without one), never above the chosen resolution
+	var budget := 1000.0 / float(settings.values.fps_limit if settings.values.fps_limit > 0 else 60)
+	var top: float = settings.values.scale
 	var vp := get_viewport()
-	if avg_ms > 20.0 and vp.scaling_3d_scale > 0.5:
+	if avg_ms > budget * 1.2 and vp.scaling_3d_scale > 0.5:
 		vp.scaling_3d_scale = maxf(0.5, vp.scaling_3d_scale - 0.1)
 		settle = 0.0
-	elif avg_ms < 17.5 and vp.scaling_3d_scale < 1.0:
-		vp.scaling_3d_scale = minf(1.0, vp.scaling_3d_scale + 0.05)
+	elif avg_ms < budget * 1.05 and vp.scaling_3d_scale < top:
+		vp.scaling_3d_scale = minf(top, vp.scaling_3d_scale + 0.05)
 		settle = 0.0
 
 
 ## one frame of the game with the given controls (tests drive this directly)
 func step(dt: float, input: Dictionary) -> void:
-	var sdt := 0.0 if paused else dt
+	var slow := 0.3 if settings.values.slow and not driven else 1.0
+	var sdt := 0.0 if paused else dt * slow
 	anim_time += sdt
 	var st: Dictionary = player.update(sdt, input, cam.yaw, cam.pitch) if sdt > 0.0 else player.state()
 	hunter.pose(st, pov)
@@ -367,6 +478,8 @@ func step(dt: float, input: Dictionary) -> void:
 		list.append(Vector4.ZERO)
 	water_mat.set_shader_parameter("ripples", list)
 	hunter.material.set_shader_parameter("wet", player.wet)
+	var spd: float = (player.vine.v if player.mode == "vine" else player.vel).length()
+	jungle.update(dt, spd, 1.0 if pov else 0.6, camera.global_transform)
 	_hud(dt)
 
 
@@ -376,14 +489,17 @@ func _events() -> void:
 		if driven:
 			event_log.append(ev)
 		if ev is String:
+			jungle.play(ev)
 			continue
 		match ev.type:
 			"splash":
+				jungle.play("splash" if ev.speed > 6.0 else "paddle", clampf(ev.speed / 10.0, 0.4, 1.0))
 				splash.impact(ev.at, maxf(3.0, ev.speed))
 				big_ripple = Vector4(ev.at.x, ev.at.z, anim_time, clampf(ev.speed / 14.0, 0.3, 1.2))
 				if ev.height > 1.0:
 					_dive(ev.height)
 			"step":
+				jungle.step(ev.speed, ev.wet)
 				if ev.wet:
 					splash.small(Vector3(P.x, Terrain.WATER_LEVEL, P.z), 0.4)
 			"trick":
@@ -405,6 +521,7 @@ func _river_life(sdt: float) -> void:
 		var at := Vector3(P.x + player.body_up.x * 1.2 + f.z * side, Terrain.WATER_LEVEL, P.z + player.body_up.z * 1.2 - f.x * side)
 		splash.small(at, 0.8)
 		_ripple(at.x, at.z, 0.3)
+		jungle.play("paddle", 0.6)
 	elif not moving and randf() < sdt * 1.2:
 		_ripple(P.x, P.z, 0.12)
 
@@ -421,8 +538,9 @@ func _ripple(x: float, z: float, strength: float) -> void:
 func _camera(dt: float, input: Dictionary) -> void:
 	var p := player
 	var looked: bool = input.look != Vector2.ZERO
-	cam.yaw -= input.look.x * 0.0025
-	cam.pitch = clampf(cam.pitch + input.look.y * 0.0022, -0.6, 1.25)
+	var sens: float = settings.values.sensitivity
+	cam.yaw -= input.look.x * 0.0025 * sens
+	cam.pitch = clampf(cam.pitch + input.look.y * 0.0022 * sens * (-1.0 if settings.values.invert_y else 1.0), -0.6, 1.25)
 	cam.dist = clampf(cam.dist * exp(input.zoom * 0.001), 2.2, 16.0)
 	cam.idle = 0.0 if looked else cam.idle + dt
 	# recentre behind the hunter while he moves and the camera is left alone
@@ -489,9 +607,11 @@ func _setup_input() -> void:
 		run = [KEY_SHIFT], walk = [KEY_ALT], jump = [KEY_SPACE], grab = [KEY_E], down = [KEY_Q],
 		pov = [KEY_V], respawn = [KEY_R], pause = [KEY_P], hour_down = [KEY_BRACKETLEFT], hour_up = [KEY_BRACKETRIGHT],
 		walk_toggle = [KEY_C], hide_hud = [KEY_H], start = [KEY_ENTER], fullscreen = [KEY_F11],
+		menu = [KEY_ESCAPE], slow = [KEY_T], sound = [KEY_M],
 	}
 	var pads := {jump = [JOY_BUTTON_A], grab = [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER], down = [JOY_BUTTON_B, JOY_BUTTON_LEFT_SHOULDER],
-		run = [JOY_BUTTON_LEFT_STICK], pov = [JOY_BUTTON_RIGHT_STICK], respawn = [JOY_BUTTON_BACK], start = [JOY_BUTTON_START]}
+		run = [JOY_BUTTON_LEFT_STICK], pov = [JOY_BUTTON_RIGHT_STICK], respawn = [JOY_BUTTON_BACK], start = [JOY_BUTTON_START],
+		menu = [JOY_BUTTON_START], tab_next = [JOY_BUTTON_RIGHT_SHOULDER], tab_prev = [JOY_BUTTON_LEFT_SHOULDER]}
 	var axes := {move_left = [JOY_AXIS_LEFT_X, -1.0], move_right = [JOY_AXIS_LEFT_X, 1.0], move_forward = [JOY_AXIS_LEFT_Y, -1.0], move_back = [JOY_AXIS_LEFT_Y, 1.0],
 		look_left = [JOY_AXIS_RIGHT_X, -1.0], look_right = [JOY_AXIS_RIGHT_X, 1.0], look_up = [JOY_AXIS_RIGHT_Y, -1.0], look_down = [JOY_AXIS_RIGHT_Y, 1.0],
 		run_trigger = [JOY_AXIS_TRIGGER_RIGHT, 1.0]}
@@ -526,17 +646,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom_acc -= 120.0
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_acc += 120.0
-		elif event.button_index == MOUSE_BUTTON_LEFT and touch == null:
+		elif event.button_index == MOUSE_BUTTON_LEFT and touch == null and not menu.visible:
 			if not playing and ready_to_play:
 				_play()
 			elif playing:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if not ready_to_play:
+	if not ready_to_play or menu.visible:
 		return
-	if event.is_action_pressed("start") and not playing:
+	if event.is_action_pressed("menu") and playing:
+		open_menu()
+	elif event.is_action_pressed("start") and not playing:
 		_play()
 	elif event.is_action_pressed("pov"):
 		pov = not pov
@@ -546,15 +665,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		paused = not paused
 	elif event.is_action_pressed("hour_down"):
 		set_time(hours - 0.25)
+		settings.save_file()
 	elif event.is_action_pressed("hour_up"):
 		set_time(hours + 0.25)
+		settings.save_file()
 	elif event.is_action_pressed("walk_toggle"):
 		walk_toggle = not walk_toggle
 	elif event.is_action_pressed("hide_hud"):
-		hud.stats.visible = not hud.stats.visible
+		_flip("hud")
 	elif event.is_action_pressed("fullscreen"):
-		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_flip("fullscreen")
+	elif event.is_action_pressed("slow"):
+		_flip("slow")
+	elif event.is_action_pressed("sound"):
+		_flip("sound")
+
+
+## a keyboard shortcut for an on/off setting
+func _flip(key: String) -> void:
+	settings.set_value(key, not settings.values[key])
+	apply_settings(key)
+	settings.save_file()
 
 
 func _play() -> void:
@@ -620,6 +751,7 @@ func _build_hud() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
+	hud.root = root
 
 	var stats := VBoxContainer.new()
 	stats.position = Vector2(18, 14)
@@ -628,7 +760,7 @@ func _build_hud() -> void:
 	var title := _label(stats, 22, Color(1.0, 0.8, 0.45))
 	title.text = "Cipó Livre"
 	hud.lines = []
-	for i in 7:
+	for i in 8:
 		hud.lines.append(_label(stats, 15))
 
 	var hint := _label(root, 17)
@@ -672,19 +804,31 @@ func _build_hud() -> void:
 	var start := _label(box, 17)
 	start.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	start.text = "\n".join([
-		"Clique (ou Enter / Start) para jogar",
-		"",
 		"WASD anda · Shift corre · Alt ou C anda devagar · Espaço pula",
 		"E agarra o cipó e sobe · Q desce · Espaço solta",
 		"No ar: Espaço dá um mortal (S + Espaço, de costas) · Shift grupa · A/D parafuso",
-		"V olhos do caçador · R recomeça · [ ] muda a hora · F11 tela cheia · Esc solta o mouse",
+		"V olhos do caçador · R recomeça · [ ] muda a hora · T câmera lenta · M som",
+		"Esc abre o menu: luz, qualidade e mais",
 		"",
-		"Controle: A pula · X agarra/sobe · B desce · L3 corre · R3 olhos",
+		"Controle: A pula · X agarra/sobe · B desce · L3 corre · R3 olhos · Start menu",
 	])
 	start.hide()
 	hud.start_text = start
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 14)
+	box.add_child(buttons)
+	for b in [["Jogar", func(): _play()], ["Opções", func(): open_menu()]]:
+		var btn := Button.new()
+		btn.text = b[0]
+		btn.custom_minimum_size = Vector2(150, 46)
+		btn.add_theme_font_size_override("font_size", 20)
+		btn.focus_mode = Control.FOCUS_ALL
+		btn.pressed.connect(b[1])
+		buttons.add_child(btn)
+	buttons.hide()
+	hud.start_buttons = buttons
 	hud.start = shade
-	hud.start_hide = func(): shade.hide()
 
 
 func _status(text: String) -> void:
@@ -757,6 +901,7 @@ func _hud(dt: float) -> void:
 		"Cipós seguidos  %d · rec. %d" % [p.combo, records.combo],
 		"Mergulho  rec. %s m" % _num(records.dive),
 		"Pontos  %d · rec. %d" % [p.score, records.score],
+		"Melhor manobra  %d" % records.trick,
 		"%d fps · resolução %d%%" % [Engine.get_frames_per_second(), roundi(get_viewport().scaling_3d_scale * 100.0)],
 	]
 	for i in lines.size():
@@ -793,6 +938,14 @@ func _hint() -> String:
 	return "Shift grupa e gira mais rápido · A/D parafuso · termine em pé!"
 
 
+func reset_records() -> void:
+	records = {dive = 0.0, combo = 0, trick = 0, score = 0}
+	var cfg := ConfigFile.new()
+	for k in records:
+		cfg.set_value("records", k, records[k])
+	cfg.save("user://records.cfg")
+
+
 func _load_records() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://records.cfg") == OK:
@@ -801,6 +954,8 @@ func _load_records() -> void:
 
 
 func _save_records() -> void:
+	if driven or not settings.persist:
+		return
 	var cfg := ConfigFile.new()
 	for k in records:
 		cfg.set_value("records", k, records[k])
