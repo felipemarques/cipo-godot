@@ -86,6 +86,20 @@ A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e 
 | `tests/shots.tscn` | Screenshots de várias situações; com `--menu`, as abas do menu e as predefinições (precisa de GPU) |
 | `tests/bench.tscn` | Quanto cada parte custa na GPU |
 
+## Android
+
+Já está configurado: os modelos de exportação do Godot estão em `~/.local/share/godot/export_templates/4.7.2.stable` (só os de Android), o SDK em `~/Android/Sdk` e o Java e a chave de depuração vêm do Android Studio. Para gerar o APK:
+
+```bash
+~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-debug "Android" build/cipo-livre.apk
+```
+
+- O APK sai em `build/cipo-livre.apk` (ARM64, Android 7 ou mais novo, assinado com a chave de depuração).
+- A predefinição "Android emulador" gera uma versão x86_64 para o emulador do Android Studio. O emulador sem janela não mostra a imagem do Vulkan; ele serve só para ver se o jogo abre sem erros.
+- No celular o Godot usa o renderizador Mobile (Vulkan). Nele não existem FSR, TAA, SSAO nem neblina volumétrica; o menu esconde essas opções.
+
+Para publicar na Play Store falta uma chave de release própria e o formato AAB (`gradle_build/export_format`).
+
 ## Testes
 
 ```bash
@@ -111,4 +125,3 @@ No celular, o jogo começa em Média. SSAO e neblina volumétrica ficam desligad
 - As folhas que descem o rio.
 - Parte dos respingos, como o spray e as gotas que escorrem do corpo.
 - O personagem com esqueleto e animações de mocap (Meshy + Mixamo). O caçador procedural é provisório.
-- A exportação para Android, que precisa dos modelos de exportação do Godot e do SDK do Android.

@@ -344,7 +344,10 @@ func _quality_tab() -> void:
 	k = _key("dynamic")
 	_toggle(v, "Resolução dinâmica", k[0], k[1], "baixa a resolução quando o quadro pesa")
 	k = _key("aa")
-	_choice(v, "Suavização de bordas", [["off", "Desligada"], ["msaa2", "MSAA 2x"], ["msaa4", "MSAA 4x"], ["taa", "TAA"], ["fsr2", "FSR 2 (temporal)"]], k[0], k[1])
+	var aa := [["off", "Desligada"], ["msaa2", "MSAA 2x"], ["msaa4", "MSAA 4x"]]
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		aa.append_array([["taa", "TAA"], ["fsr2", "FSR 2 (temporal)"]])
+	_choice(v, "Suavização de bordas", aa, k[0], k[1])
 	k = _key("fps_limit")
 	_choice(v, "Limite de quadros", [[0, "Sem limite"], [30, "30 fps"], [60, "60 fps"], [120, "120 fps"]], k[0], k[1])
 	k = _key("vsync")

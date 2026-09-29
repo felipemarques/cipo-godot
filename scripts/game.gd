@@ -325,8 +325,13 @@ func apply_settings(key := "") -> void:
 	var vp := get_viewport()
 	var aa: String = s.aa
 	vp.msaa_3d = Viewport.MSAA_2X if aa == "msaa2" else (Viewport.MSAA_4X if aa == "msaa4" else Viewport.MSAA_DISABLED)
-	vp.use_taa = aa == "taa"
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if aa == "fsr2" else Viewport.SCALING_3D_MODE_FSR
+	# FSR and TAA exist only in the Forward+ renderer; phones scale with a plain bilinear filter
+	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	vp.use_taa = aa == "taa" and fplus
+	if fplus:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if aa == "fsr2" else Viewport.SCALING_3D_MODE_FSR
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	if all or key in ["scale", "dynamic", "aa"]:
 		vp.scaling_3d_scale = s.scale
 		settle = 0.0
