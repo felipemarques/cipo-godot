@@ -82,6 +82,43 @@ func _shots() -> void:
 		game.apply_settings()
 		await shot("exposure-fixed-plus1")
 		return
+	if "--vines" in OS.get_cmdline_user_args():
+		# back off from the first vine to see it among the trees
+		game.cam.yaw = p.yaw
+		p.pos -= Vector3(sin(p.yaw), 0, cos(p.yaw)) * 9.0
+		p.pos.y = Terrain.height(p.pos.x, p.pos.z) + 0.95
+		await shot("v1-looking")
+		var first: Dictionary = game.vines.nearest(p.hands(), 25.0)
+		for k in 400:
+			if not game.vines.nearest(p.hands(), 1.6).is_empty():
+				break
+			var pts: PackedVector3Array = game.vines.ropes[first.vine].p
+			_aim(pts[pts.size() - 3])
+			game.step(1.0 / 60.0, inp({move = Vector2(0, 1), walk = true}))
+			await get_tree().process_frame
+		await frames(10)
+		get_viewport().get_texture().get_image().save_png(out.path_join("v2-reach.png"))
+		game.step(1.0 / 60.0, inp({grab = true}))
+		for k in 200:
+			game.step(1.0 / 60.0, inp({climb = 1.0}))
+			await get_tree().process_frame
+		var na: Vector3 = game.route.anchors[(p.vine.idx + 1) % game.route.count]
+		for k in 60 * 6:
+			_aim(na)
+			var F := Vector3(sin(game.cam.yaw), 0, cos(game.cam.yaw))
+			game.step(1.0 / 60.0, inp({move = Vector2(0, 1.0 if p.vine.v.dot(F) >= 0.0 else -1.0)}))
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(out.path_join("v3-swing.png"))
+		game.step(1.0 / 60.0, inp({jump = true, move = Vector2(0, 1)}))
+		await frames(25)
+		get_viewport().get_texture().get_image().save_png(out.path_join("v4-air.png"))
+		# the phone's interface scale
+		get_tree().root.content_scale_factor = 2.0
+		game.guide.touch = true
+		game.spawn()
+		await frames(40)
+		get_viewport().get_texture().get_image().save_png(out.path_join("v5-scaled.png"))
+		return
 	if "--water-debug" in OS.get_cmdline_user_args():
 		var x := 30.0
 		p.mode = "water"

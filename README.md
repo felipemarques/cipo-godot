@@ -44,6 +44,7 @@ O menu abre com Esc, com Start no controle ou com ☰ no celular, e também pelo
 
 - **Jogo:**
   - som da floresta e volume;
+  - destacar os cipós e marcadores na tela (veja abaixo);
   - olhos do caçador;
   - câmera lenta;
   - sensibilidade e inversão da câmera;
@@ -62,6 +63,14 @@ O menu abre com Esc, com Start no controle ou com ☰ no celular, e também pelo
   - densidade das árvores, vegetação rasteira e distância das copas.
 - **Controles:** a tabela de teclas e botões.
 
+**Achar os cipós.**
+- Os cipós que dá para agarrar são mais claros e fibrosos que as lianas escuras que só enfeitam as árvores, com um brilho quente leve.
+- O que está ao alcance pulsa, com uma faixa de luz onde as mãos vão fechar, e mostra a tecla (E, ou "Agarrar" no celular).
+- No ar ou balançando, o próximo cipó do caminho brilha.
+- Losangos na tela marcam os cipós mais próximos, mesmo atrás das folhas.
+
+Os destaques e os marcadores ligam e desligam separadamente, no menu Jogo.
+
 A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e só as que ficam abaixo da densidade escolhida são desenhadas. As colisões com os troncos e a sombra das copas acompanham a mudança.
 
 ## Estrutura
@@ -75,6 +84,7 @@ A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e 
 | `scripts/player.gd` | O controle do jogador: chão, ar, cipó e água; mortais, parafusos e julgamento do pouso (mesmos números da versão web) |
 | `scripts/pose.gd` | Esqueleto de 18 ossos, poses procedurais, cinemática direta e IK das pernas |
 | `scripts/hunter.gd` | O corpo do caçador: uma malha por osso, gerada por código |
+| `scripts/vine_guide.gd` | O destaque dos cipós e os marcadores na tela |
 | `scripts/vines.gd` | Cipós com física Verlet; só os que estão em movimento são simulados |
 | `scripts/forest.gd` | Árvores-protótipo espalhadas com MultiMesh, as árvores da rota, o corredor livre e o mapa de copa |
 | `scripts/terrain.gd` | Altura do chão com o rio (ruído do FastNoiseLite numa grade de 2 m) |

@@ -280,6 +280,30 @@ func _assist(v: Vector3, from: int) -> Vector3:
 	return Vector3(sin(a) * hs, v.y, cos(a) * hs)
 
 
+## the next liana along the way the hunter is swinging or flying: the nearest one within ±30° of
+## his heading, 4 to 40 m away (-1 if none)
+func vine_ahead() -> int:
+	var from: Vector3 = vine.g if mode == "vine" else pos
+	var v: Vector3 = vine.v if mode == "vine" else vel
+	var heading := atan2(v.x, v.z) if Vector2(v.x, v.z).length() > 1.5 else yaw
+	var skip: int = vine.idx if mode == "vine" else cooldown.vine
+	var best := -1
+	var best_d := INF
+	for i in vines.ropes.size():
+		if i == skip:
+			continue
+		var anchor: Vector3 = vines.ropes[i].anchor
+		var dx := anchor.x - from.x
+		var dz := anchor.z - from.z
+		var d := sqrt(dx * dx + dz * dz)
+		if d > 40.0 or d < 4.0 or absf(wrapf(atan2(dx, dz) - heading, -PI, PI)) > 0.52:
+			continue
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
 ## running jumps carry forward and lead with a leg; a standing jump goes up
 func _jump() -> void:
 	buffer = 0.0

@@ -13,6 +13,7 @@ var settings: Settings
 var mobile := false
 var menu: GameMenu
 var jungle: Jungle
+var guide: VineGuide
 var attrs: CameraAttributesPractical
 var route: SwingRoute
 var forest: Forest
@@ -125,7 +126,9 @@ func _build_world() -> void:
 	_status("Acendendo a manhã…")
 	await get_tree().process_frame
 	_build_water()
-	vines = Vines.new(route, mats.bark)
+	mats.vine = ShaderMaterial.new()
+	mats.vine.shader = load("res://shaders/vine.gdshader")
+	vines = Vines.new(route, mats.vine)
 	add_child(vines)
 	hunter = Hunter.new()
 	add_child(hunter)
@@ -142,6 +145,9 @@ func _build_world() -> void:
 		touch = TouchControls.new()
 		touch.menu_pressed.connect(open_menu)
 		hud.layer.add_child(touch)
+	guide = VineGuide.new(self)
+	guide.touch = mobile
+	hud.root.add_child(guide)
 	spawn()
 	set_time(hours)
 	print("world: atlas+terrain %d ms, forest %d ms, rest %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t2])
@@ -318,6 +324,9 @@ func apply_settings(key := "") -> void:
 	wind.z = s.wind
 	# game
 	jungle.set_enabled(s.sound, s.volume)
+	guide.glow = s.vine_glow
+	guide.markers = s.vine_markers
+	mats.vine.set_shader_parameter("glow_on", 1.0 if s.vine_glow else 0.0)
 	hud.stats.visible = s.hud
 	if not mobile and (all or key == "fullscreen"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if s.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
@@ -470,6 +479,7 @@ func step(dt: float, input: Dictionary) -> void:
 	hunter.pose(st, pov)
 	var hold := {vine = player.vine.idx, point = player.vine.g, radius = player.vine.r} if player.mode == "vine" else {}
 	vines.step(sdt, hold, wind, anim_time)
+	guide.update(dt)
 	_events()
 	_river_life(sdt)
 	_camera(dt, input)

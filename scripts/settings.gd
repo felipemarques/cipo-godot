@@ -20,7 +20,7 @@ const PRESET_NAMES := {baixa = "Baixa", media = "Média", alta = "Alta", ultra =
 
 const DEFAULTS := {
 	# game
-	sound = true, volume = 0.8, sensitivity = 1.0, invert_y = false, slow = false, fullscreen = false, hud = true,
+	sound = true, volume = 0.8, vine_glow = true, vine_markers = true, sensitivity = 1.0, invert_y = false, slow = false, fullscreen = false, hud = true,
 	# light
 	hour = 7.6, brightness = 0.0, auto_exposure = true, fog = 1.0, sunrays = 1.0, saturation = 1.0, contrast = 1.0, wind = 1.0,
 	# quality
