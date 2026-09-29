@@ -31,6 +31,23 @@ Quatro casas na árvore ficam na mata, fora do anel. Cada uma tem:
 - na plataforma, E junto ao vão faz descer pelo tronco;
 - a plataforma é chão de verdade: dá para andar, pousar nela vindo de um cipó e cair da beira.
 
+## Outros indígenas
+
+A mata tem outras pessoas. Cada uma usa o mesmo corpo e a mesma física do caçador, conduzida por um "cérebro" simples que aperta os mesmos botões que um jogador:
+
+- **nos cipós:** percorrem o anel de cipó em cipó, às vezes com um mortal no voo. Um deles faz o circuito das casas na árvore: pousa na plataforma, dá a volta e pega o cipó da trilha seguinte;
+- **nadando:** sobem e descem um trecho do rio, cada um na sua raia, e param para boiar de vez em quando;
+- **andando:** passeiam perto do anel e embaixo das casas, param e olham em volta; alguns levam uma lança.
+
+Cada um tem aparência própria:
+- pintura de jenipapo e urucum mais ou menos forte;
+- cocar de arara-vermelha, arara-canindé ou gavião-real, ou nenhum;
+- tanga de outra cor e tom de pele levemente diferente.
+
+Quem está a mais de 150 m da câmera fica pausado e escondido. Entre 70 e 150 m, eles se mexem na metade da frequência. Quem se perde (cai do cipó, sai do rio) é devolvido ao seu caminho quando ninguém está olhando. A quantidade fica em Menu → Jogo → Outros indígenas: Nenhum, Poucos ou Muitos (o padrão é Muitos no PC e Poucos no celular).
+
+**Desempenho:** as 12 pessoas custam cerca de 1,3 ms de CPU por quadro. Cipós soltos voltam a "dormir" assim que param de balançar, e os que estão longe da câmera nem são simulados.
+
 ## Controles
 
 | | Teclado e mouse | Controle (Xbox) |
@@ -103,6 +120,7 @@ A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e 
 | `scripts/player.gd` | O controle do jogador: chão, ar, cipó e água; mortais, parafusos e julgamento do pouso (mesmos números da versão web) |
 | `scripts/pose.gd` | Esqueleto de 18 ossos, poses procedurais, cinemática direta e IK das pernas |
 | `scripts/hunter.gd` | O corpo do caçador: uma malha por osso, gerada por código |
+| `scripts/people.gd` | Os outros indígenas: nos cipós, nadando e andando |
 | `scripts/vine_guide.gd` | O destaque dos cipós e os marcadores na tela |
 | `scripts/vines.gd` | Cipós com física Verlet; só os que estão em movimento são simulados |
 | `scripts/forest.gd` | Árvores-protótipo espalhadas com MultiMesh, as árvores da rota, o corredor livre e o mapa de copa |

@@ -26,29 +26,65 @@ var pelvis := Vector3.ZERO
 var hands := Vector3.ZERO
 
 var _kits: Array = []
+static var _meshes: Array = [] # built once, shared by every body
 
 
-func _init() -> void:
+## `look` varies the people of the forest: {paint, urucum, feathers (0 macaw, 1 blue-and-yellow
+## macaw, 2 harpy eagle), cocar, cloth (Color), skin, spear}
+func _init(look := {}) -> void:
 	name = "Hunter"
 	material = ShaderMaterial.new()
 	material.shader = load("res://shaders/hunter.gdshader")
+	material.set_shader_parameter("paint_amount", look.get("paint", 1.0))
+	material.set_shader_parameter("urucum_amount", look.get("urucum", 1.0))
+	material.set_shader_parameter("feather_style", look.get("feathers", 0))
+	material.set_shader_parameter("cocar", look.get("cocar", true))
+	var cloth: Color = look.get("cloth", Color(0.36, 0.03, 0.014))
+	material.set_shader_parameter("cloth", Vector3(cloth.r, cloth.g, cloth.b))
+	material.set_shader_parameter("skin_tone", look.get("skin", 1.0))
 	grip_ref = Pose.grip_offset()
-	for b in Pose.BONES:
-		_kits.append(MeshKit.new())
-	_build()
+	if _meshes.is_empty():
+		for b in Pose.BONES:
+			_kits.append(MeshKit.new())
+		_build()
+		for b in Pose.BONES:
+			var kit: MeshKit = _kits[b]
+			_meshes.append(kit.commit() if kit.vc() > 0 else null)
+		_kits.clear()
 	for b in Pose.BONES:
 		var node := Node3D.new()
 		node.name = "Bone%d" % b
 		add_child(node)
 		bones.append(node)
-		var kit: MeshKit = _kits[b]
-		if kit.vc() == 0:
+		if _meshes[b] == null:
 			continue
 		var mi := MeshInstance3D.new()
-		mi.mesh = kit.commit(material)
+		mi.mesh = _meshes[b]
+		mi.material_override = material
 		mi.name = "Mesh"
 		node.add_child(mi)
-	_kits.clear()
+	if look.get("spear", false):
+		# a hunting spear in the right hand: a palm-wood shaft, a bamboo point
+		var kit := MeshKit.new()
+		var shaft := [Vector3(0, -0.08, -0.95), Vector3(0, -0.08, 1.05)]
+		var n := 6
+		for i in 2:
+			for s in n + 1:
+				var th := float(s) / n * TAU
+				var d := Vector3(cos(th), sin(th), 0)
+				kit.vertex(shaft[i] + d * 0.018, d, 0.0, 0.0, Pose.HAND_R, 5.0)
+		for s in n:
+			kit.tri(s, s + n + 1, s + 1)
+			kit.tri(s + 1, s + n + 1, s + n + 2)
+		var tip := Vector3(0, -0.08, 1.35)
+		var t0 := kit.vc()
+		kit.vertex(tip, Vector3.BACK, 0.0, 0.0, Pose.HAND_R, 1.0)
+		for s in n:
+			kit.tri(n + 1 + s, t0, n + 1 + s + 1)
+		var mi := MeshInstance3D.new()
+		mi.mesh = kit.commit()
+		mi.material_override = material
+		bones[Pose.HAND_R].add_child(mi)
 
 
 ## rings: [along, rx, rr, cx, cr] around `axis`; domes close the ends

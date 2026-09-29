@@ -14,6 +14,8 @@ var mobile := false
 var menu: GameMenu
 var jungle: Jungle
 var guide: VineGuide
+var people: People
+var player_vine := 0 # the vine the hunter starts by
 var attrs: CameraAttributesPractical
 var route: SwingRoute
 var forest: Forest
@@ -147,6 +149,8 @@ func _build_world() -> void:
 		touch = TouchControls.new()
 		touch.menu_pressed.connect(open_menu)
 		hud.layer.add_child(touch)
+	people = People.new(self)
+	add_child(people)
 	guide = VineGuide.new(self)
 	guide.touch = mobile
 	hud.root.add_child(guide)
@@ -326,6 +330,8 @@ func apply_settings(key := "") -> void:
 	wind.z = s.wind
 	# game
 	jungle.set_enabled(s.sound, s.volume)
+	if all or key == "npcs":
+		people.set_count(s.npcs)
 	guide.glow = s.vine_glow
 	guide.markers = s.vine_markers
 	mats.vine.set_shader_parameter("glow_on", 1.0 if s.vine_glow else 0.0)
@@ -370,6 +376,7 @@ func apply_settings(key := "") -> void:
 	if all or key in ["forest", "plants"]:
 		forest.apply_density(s.forest, s.plants)
 		player.set_trunks(forest.trunks)
+		people.share_cells(player.cells)
 		RenderingServer.global_shader_parameter_set("canopy_map", forest.canopy_texture())
 
 
@@ -442,7 +449,10 @@ func spawn() -> void:
 	var a := route.anchors[best]
 	var h: float = route.headings[best]
 	var f := Vector3(sin(h), 0, cos(h))
+	player_vine = best
 	player = Player.new(vines, forest.trunks, a - f * 3.2, h, route)
+	if people != null:
+		people.share_cells(player.cells)
 	cam = {yaw = h, pitch = 0.16, dist = 3.7, target = null, idle = 0.0, cur_dist = -1.0, fov = 62.0}
 	vines.reset()
 
@@ -479,8 +489,11 @@ func step(dt: float, input: Dictionary) -> void:
 	anim_time += sdt
 	var st: Dictionary = player.update(sdt, input, cam.yaw, cam.pitch) if sdt > 0.0 else player.state()
 	hunter.pose(st, pov)
-	var hold := {vine = player.vine.idx, point = player.vine.g, radius = player.vine.r} if player.mode == "vine" else {}
-	vines.step(sdt, hold, wind, anim_time)
+	var holds := [{vine = player.vine.idx, point = player.vine.g, radius = player.vine.r}] if player.mode == "vine" else []
+	people.update(sdt, camera)
+	holds.append_array(people.holds())
+	vines.eye = camera.global_position
+	vines.step(sdt, holds, wind, anim_time)
 	guide.update(dt)
 	_events()
 	_river_life(sdt)

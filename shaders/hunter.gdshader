@@ -9,6 +9,13 @@ render_mode cull_disabled;
 #include "res://shaders/world.gdshaderinc"
 
 uniform float wet = 0.0;
+// what sets one person apart from another
+uniform float paint_amount = 1.0; // genipapo
+uniform float urucum_amount = 1.0;
+uniform int feather_style = 0; // 0 scarlet macaw, 1 blue-and-yellow macaw, 2 harpy eagle
+uniform bool cocar = true;
+uniform vec3 cloth = vec3(0.36, 0.03, 0.014);
+uniform float skin_tone = 1.0;
 
 varying vec3 lp;
 varying vec3 wp;
@@ -74,12 +81,14 @@ void vertex() {
 void fragment() {
 	int bone = int(bm.x + 0.5);
 	int mat = int(bm.y + 0.5);
-	vec3 alb = vec3(0.3, 0.115, 0.055);
+	// no cocar: the feathers and the straw band are not there (the spear shares the straw material)
+	if (!cocar && (mat == 4 || (mat == 5 && bone == 3))) discard;
+	vec3 alb = vec3(0.3, 0.115, 0.055) * skin_tone;
 	float rough = 0.5;
 	float spec = 0.6;
 	float a = 1.0;
 	if (mat == 0) {
-		vec2 p = paint(bone, lp);
+		vec2 p = paint(bone, lp) * vec2(paint_amount, urucum_amount);
 		alb = mix(alb, vec3(0.5, 0.03, 0.012), p.y);
 		alb = mix(alb, vec3(0.012, 0.014, 0.02), p.x * 0.92);
 		rough = mix(0.45, 0.6, p.x);
@@ -97,7 +106,7 @@ void fragment() {
 		spec = 1.0;
 	} else if (mat == 2) {
 		float weave = 0.85 + 0.15 * sin(lp.y * 900.0) * sin(atan(lp.x, lp.z) * 60.0);
-		alb = vec3(0.36, 0.03, 0.014) * weave;
+		alb = cloth * weave;
 		rough = 0.9;
 		spec = 0.1;
 		if (bone == 16 || bone == 17) {
@@ -113,10 +122,20 @@ void fragment() {
 		a = feather_alpha(UV);
 		float t = UV.y;
 		bool blue_tip = UV.x > 0.9;
-		vec3 red = vec3(0.6, 0.02, 0.012);
+		vec3 base = vec3(0.6, 0.02, 0.012);
 		vec3 mid = blue_tip ? vec3(0.6, 0.03, 0.012) : vec3(0.8, 0.45, 0.02);
-		alb = mix(red, mid, ss(0.35, 0.55, t));
-		alb = mix(alb, vec3(0.02, 0.1, 0.45), ss(0.78, 0.86, t));
+		vec3 tip = vec3(0.02, 0.1, 0.45);
+		if (feather_style == 1) {
+			base = vec3(0.75, 0.5, 0.03);
+			mid = vec3(0.8, 0.55, 0.05);
+			tip = vec3(0.03, 0.2, 0.55);
+		} else if (feather_style == 2) {
+			base = vec3(0.7, 0.68, 0.62);
+			mid = blue_tip ? vec3(0.08, 0.08, 0.08) : vec3(0.6, 0.58, 0.52);
+			tip = vec3(0.04, 0.04, 0.045);
+		}
+		alb = mix(base, mid, ss(0.35, 0.55, t));
+		alb = mix(alb, tip, ss(0.78, 0.86, t));
 		float rachis = ss(0.06, 0.0, abs(fract(UV.x * 2.0) - 0.5));
 		alb = mix(alb, vec3(0.6, 0.55, 0.45), rachis * 0.5);
 		rough = 0.45;

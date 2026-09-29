@@ -11,12 +11,17 @@ extends Node3D
 const SEG := 0.6
 const SIDES := 6
 const STEP := 1.0 / 120.0
-const SLEEP_AFTER := 25.0 # seconds a released rope keeps swinging before it is put to rest
+const SLEEP_AFTER := 14.0 # seconds a released rope may swing at most before it is put to rest
+const CALM := 0.0012 # metres per step: a rope moving less than this has settled
+const FAR := 100.0 # ropes nobody holds farther than this from the camera are left hanging
 
 var route: SwingRoute
 var ropes: Array = [] # {anchor, p, q, n, length, phase, awake, mesh}
 var material: Material
 var _acc := 0.0
+var prof := {us = 0, active = 0, frames = 0} # for the tests
+var eye := Vector3.ZERO # the camera, for the distance at which a loose rope stops being simulated
+var _sides := PackedVector3Array() # unit circle for the tube, built once
 
 
 func _init(route_: SwingRoute, material_: Material) -> void:
@@ -32,7 +37,7 @@ func _init(route_: SwingRoute, material_: Material) -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = "Vine%d" % k
 		add_child(mi)
-		ropes.append({anchor = a, n = n, length = (n - 1) * SEG, phase = k * 1.7, mesh = mi, p = PackedVector3Array(), q = PackedVector3Array(), awake = 0.0})
+		ropes.append({anchor = a, n = n, length = (n - 1) * SEG, phase = k * 1.7, mesh = mi, p = PackedVector3Array(), q = PackedVector3Array(), awake = 0.0, calm = 0.0})
 	reset()
 
 
@@ -87,29 +92,46 @@ func nearest(p: Vector3, max_dist: float, skip := -1) -> Dictionary:
 	return best
 
 
-## hold: {vine, point, radius} or {} — the vine in the hunter's hands, where the hands are, how far
-## down the rope they grip
-func step(dt: float, hold: Dictionary, wind: Vector3, t: float) -> void:
-	if not hold.is_empty():
-		ropes[hold.vine].awake = SLEEP_AFTER
+## holds: [{vine, point, radius}] — the vines in someone's hands (the hunter's and the other people's),
+## where the hands are, how far down the rope they grip
+func step(dt: float, holds: Array, wind: Vector3, t: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_step(dt, holds, wind, t)
+	prof.us += Time.get_ticks_usec() - t0
+	prof.frames += 1
+
+
+func _step(dt: float, holds: Array, wind: Vector3, t: float) -> void:
+	var by_rope := {}
+	for hold in holds:
+		if not by_rope.has(hold.vine):
+			by_rope[hold.vine] = hold
+			ropes[hold.vine].awake = SLEEP_AFTER
+			ropes[hold.vine].calm = 0.0
 	_acc = minf(_acc + dt, 0.1)
 	var active := []
 	for r in ropes.size():
-		if ropes[r].awake > 0.0:
-			ropes[r].awake -= dt
-			active.append(r)
-			if ropes[r].awake <= 0.0:
-				# settled enough: hang it straight again
-				var rope: Dictionary = ropes[r]
-				var p := PackedVector3Array()
-				for i in rope.n:
-					p.append(rope.anchor - Vector3(0, i * SEG, 0))
-				rope.p = p
-				rope.q = p.duplicate()
-				_mesh(rope)
+		var rope: Dictionary = ropes[r]
+		if rope.awake <= 0.0:
+			continue
+		rope.awake -= dt
+		var held := by_rope.has(r)
+		var far := Vector2(rope.anchor.x - eye.x, rope.anchor.z - eye.z).length() > FAR
+		# settled, swung long enough, or too far to see: hang it straight again
+		if not held and (rope.awake <= 0.0 or rope.calm > 0.6 or far):
+			rope.awake = 0.0
+			var p := PackedVector3Array()
+			for i in rope.n:
+				p.append(rope.anchor - Vector3(0, i * SEG, 0))
+			rope.p = p
+			rope.q = p.duplicate()
+			_mesh(rope)
+			continue
+		active.append(r)
+	prof.active += active.size()
 	while _acc >= STEP:
 		for r in active:
-			_step_rope(r, STEP, hold, wind, t)
+			_step_rope(r, STEP, by_rope.get(r, {}), wind, t)
 		_acc -= STEP
 	for r in active:
 		_mesh(ropes[r])
@@ -125,9 +147,11 @@ func _step_rope(r: int, h: float, hold: Dictionary, wind: Vector3, t: float) -> 
 	var gi := clampi(int(round(hold.radius / SEG)), 1, n - 1) if held else -1
 	var g := Vector3(0, -9.81 * h * h, 0)
 	var breeze: float = wind.z * 0.35 * (sin(t * 0.6 + rope.phase) * 0.6 + sin(t * 1.7 + rope.phase * 2.0) * 0.3)
+	var moving := 0.0
 	for i in range(1, n):
 		var p := P[i]
 		var v := (p - Q[i]) * 0.996
+		moving = maxf(moving, v.length_squared())
 		Q[i] = p
 		var f := breeze * h * h * (float(i) / n)
 		P[i] = p + v + g + Vector3(wind.x * f, 0, wind.y * f)
@@ -135,7 +159,8 @@ func _step_rope(r: int, h: float, hold: Dictionary, wind: Vector3, t: float) -> 
 		# taut from the limb to the hands; Q keeps the previous line, so it carries momentum
 		for i in range(1, gi + 1):
 			P[i] = anchor.lerp(hold.point, float(i) / gi)
-	for it in 12:
+	rope.calm = 0.0 if held or moving > CALM * CALM else rope.calm + h
+	for it in (12 if held else 8):
 		P[0] = anchor
 		for i in range(gi if held else 0, n - 1):
 			var a := P[i]
@@ -169,7 +194,37 @@ func _step_rope(r: int, h: float, hold: Dictionary, wind: Vector3, t: float) -> 
 func _mesh(rope: Dictionary) -> void:
 	var pts: PackedVector3Array = rope.p
 	var n: int = rope.n
-	var kit := MeshKit.new()
+	var row := SIDES + 1
+	if _sides.is_empty():
+		for s in row:
+			var th := float(s) / SIDES * TAU
+			_sides.append(Vector3(cos(th), sin(th), 0))
+	if not rope.has("arrays"):
+		# the parts of the tube that never change: triangles and texture coordinates
+		var idx := PackedInt32Array()
+		for i in n - 1:
+			for s in SIDES:
+				var a := i * row + s
+				var c := a + row
+				idx.append_array([a, a + 1, c, a + 1, c + 1, c])
+		var uv := PackedVector2Array()
+		uv.resize(n * row)
+		var verts := PackedVector3Array()
+		verts.resize(n * row)
+		var norms := PackedVector3Array()
+		norms.resize(n * row)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_INDEX] = idx
+		rope.arrays = arrays
+		rope.uv = uv
+		rope.verts = verts
+		rope.norms = norms
+		rope.array_mesh = ArrayMesh.new()
+		rope.mesh.mesh = rope.array_mesh
+	var verts: PackedVector3Array = rope.verts
+	var norms: PackedVector3Array = rope.norms
+	var uv: PackedVector2Array = rope.uv
 	var length := 0.0
 	var prev_n := Vector3.ZERO
 	for i in n:
@@ -183,14 +238,18 @@ func _mesh(rope: Dictionary) -> void:
 			length += p.distance_to(pts[i - 1])
 		# thick near the canopy, thinning towards the tip
 		var r := 0.08 - 0.045 * i / n
-		for s in SIDES + 1:
-			var th := float(s) / SIDES * TAU
-			var d := nn * cos(th) + bn * sin(th)
-			kit.vertex(p + d * r, d, float(s) / SIDES, length, 1.0, 2.0)
-	for i in n - 1:
-		for s in SIDES:
-			var a := i * (SIDES + 1) + s
-			var c := a + SIDES + 1
-			kit.tri(a, c, a + 1)
-			kit.tri(a + 1, c, c + 1)
-	rope.mesh.mesh = kit.commit(material)
+		var o := i * row
+		for s in row:
+			var c: Vector3 = _sides[s]
+			var d := nn * c.x + bn * c.y
+			verts[o + s] = p + d * r
+			norms[o + s] = d
+			uv[o + s] = Vector2(float(s) / SIDES, length)
+	var arrays: Array = rope.arrays
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	var mesh: ArrayMesh = rope.array_mesh
+	mesh.clear_surfaces()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, material)

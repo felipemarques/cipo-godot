@@ -82,6 +82,29 @@ func _shots() -> void:
 		game.apply_settings()
 		await shot("exposure-fixed-plus1")
 		return
+	if "--people" in OS.get_cmdline_user_args():
+		var P: People = game.people
+		P.always_active = true
+		await frames(240)
+		var shotn := 0
+		for kind in ["swing", "swing", "swim", "walk", "walk"]:
+			var picks := P.npcs.filter(func(n): return n.kind == kind)
+			var n: Dictionary = picks[mini(shotn % 2, picks.size() - 1)] if kind != "swim" else picks[0]
+			for k in 40:
+				game.step(1.0 / 60.0, inp())
+				var np: Player = n.p
+				var at: Vector3 = (np.vine.g - Vector3(0, 1.0, 0)) if np.mode == "vine" else np.pos
+				var dirv := Vector3(np.vel.x, 0, np.vel.z) if np.mode != "vine" else Vector3(np.vine.v.x, 0, np.vine.v.z)
+				if dirv.length() < 0.3:
+					dirv = Vector3(sin(np.yaw), 0, cos(np.yaw))
+				var side := dirv.normalized().cross(Vector3.UP)
+				var eye := at + side * (9.0 if kind == "swing" else 5.0) - dirv.normalized() * 2.0 + Vector3(0, 1.2 if kind != "swim" else 1.6, 0)
+				eye.y = maxf(eye.y, maxf(Terrain.height(eye.x, eye.z), Terrain.WATER_LEVEL) + 0.8)
+				game.camera.look_at_from_position(eye, at + Vector3(0, 0.3, 0), Vector3.UP)
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png(out.path_join("p%d-%s.png" % [shotn, kind]))
+			shotn += 1
+		return
 	if "--houses" in OS.get_cmdline_user_args():
 		var R: SwingRoute = game.route
 		var h: Dictionary = R.houses[0]

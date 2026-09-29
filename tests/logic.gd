@@ -6,6 +6,7 @@ extends SceneTree
 ##   a hard landing in shallow water splashes and never rolls; on dry ground it rolls
 ##   a tree house: climb the trunk onto the deck, walk off the edge and fall, climb back down through
 ##   the gap, and from the deck catch the first vine of a trail and follow it
+##   the other people: swingers travel from vine to vine, swimmers stay in the river, walkers walk
 ##
 ##   godot --headless --path . -s tests/logic.gd
 
@@ -42,6 +43,8 @@ func inp(extra := {}) -> Dictionary:
 
 func _run(g) -> void:
 	var t0 := Time.get_ticks_msec()
+	# the other people would share the vines with the bot: they get their own test at the end
+	g.people.set_count(0)
 	_play(g)
 	g.spawn()
 	_tricks(g)
@@ -49,6 +52,8 @@ func _run(g) -> void:
 	_water(g)
 	g.spawn()
 	_tree_house(g)
+	g.spawn()
+	_people(g)
 	print("logic tests: %d ms, %d failed" % [Time.get_ticks_msec() - t0, fails])
 	quit(1 if fails else 0)
 
@@ -337,3 +342,52 @@ func _tree_house(g) -> void:
 		else:
 			break
 	check(chained >= 2, "the trail's vines can be followed (%d of 3)" % chained)
+
+
+func _people(g) -> void:
+	var P: People = g.people
+	P.always_active = true
+	P.set_count(2)
+	var start := []
+	for n in P.npcs:
+		start.append({vine = n.p.vine.get("idx", -1), pos = n.p.pos, vines = 0, water = 0, frames = 0, lost = 0})
+	var cam: Camera3D = g.camera
+	g.vines.prof = {us = 0, active = 0, frames = 0}
+	for f in 60 * 45:
+		g.step(1.0 / 60.0, inp())
+		for i in P.npcs.size():
+			var n: Dictionary = P.npcs[i]
+			var s: Dictionary = start[i]
+			s.frames += 1
+			if n.p.mode == "vine" and n.p.vine.idx != s.vine:
+				s.vines += 1
+				s.vine = n.p.vine.idx
+			if n.p.mode == "water":
+				s.water += 1
+	var swung := 0
+	var swam := 1.0
+	var walked := 0.0
+	var lines := []
+	for i in P.npcs.size():
+		var n: Dictionary = P.npcs[i]
+		var s: Dictionary = start[i]
+		match n.kind:
+			"swing":
+				swung += s.vines
+				lines.append("swinger: %d vines" % s.vines)
+			"swim":
+				swam = minf(swam, float(s.water) / s.frames)
+				lines.append("swimmer: %d%% of the time in the water, %.0f m away" % [100.0 * s.water / s.frames, n.p.pos.distance_to(s.pos)])
+			_:
+				walked += n.p.pos.distance_to(s.pos)
+				lines.append("walker: %.0f m from the start, %s" % [n.p.pos.distance_to(s.pos), n.p.mode])
+	print("   " + "\n   ".join(lines))
+	var pf: Dictionary = P.prof
+	var fr := 60.0 * 45.0
+	var vp: Dictionary = g.vines.prof
+	print("   vines: %.2f ms per frame, %.1f ropes awake on average" % [vp.us / 1000.0 / vp.frames, float(vp.active) / vp.frames])
+	print("   per frame, all %d people: think %.2f ms, move %.2f ms, pose %.2f ms" % [P.npcs.size(), pf.think / fr / 1000.0, pf.move / fr / 1000.0, pf.pose / fr / 1000.0])
+	check(swung >= 6, "the swingers travel from vine to vine (%d catches in 45 s)" % swung)
+	check(swam > 0.9, "the swimmers stay in the river")
+	check(walked > 15.0, "the walkers walk about (%.0f m)" % walked)
+	P.always_active = false
