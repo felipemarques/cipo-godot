@@ -54,8 +54,11 @@ func set_count(level: int) -> void:
 	var look_i := 0
 	var ring := range(route.count)
 	var start: int = game.player_vine
+	# one a vine behind the hunter's, who soon swings past overhead; one just ahead; the rest round
+	# the far side of the ring
+	var offsets := [-1, 3, 15]
 	for i in plan.swing:
-		var k: int = (start + 6 + i * int(route.count / maxi(plan.swing, 1))) % route.count
+		var k: int = posmod(start + offsets[i % offsets.size()], route.count)
 		_add("swing", LOOKS[look_i % LOOKS.size()], {list = ring, start = k})
 		look_i += 1
 	if plan.outer > 0 and route.trails.size() >= 4:

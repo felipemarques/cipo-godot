@@ -82,6 +82,18 @@ func _shots() -> void:
 		game.apply_settings()
 		await shot("exposure-fixed-plus1")
 		return
+	if "--start-people" in OS.get_cmdline_user_args():
+		# the opening seconds from where the hunter starts, looking back along the ring
+		var back: Vector3 = game.route.anchors[posmod(game.player_vine - 1, game.route.count)]
+		for k in 60 * 12:
+			game.step(1.0 / 60.0, inp())
+			var d: Vector3 = back - p.pos
+			game.cam.yaw = atan2(d.x, d.z)
+			game.cam.pitch = -0.25
+			await get_tree().process_frame
+			if k % 120 == 119:
+				get_viewport().get_texture().get_image().save_png(out.path_join("s%02d.png" % (k / 120)))
+		return
 	if "--people" in OS.get_cmdline_user_args():
 		var P: People = game.people
 		P.always_active = true
