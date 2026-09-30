@@ -25,9 +25,10 @@ extends Node3D
 
 @export_group("Web")
 ## exposure in the browser, where there is no auto exposure (Compatibility renderer)
-@export_range(0.5, 4.0, 0.05) var web_exposure := 1.25
+@export_range(0.5, 4.0, 0.05) var web_exposure := 1.0
 ## sky light in the browser
-@export_range(0.5, 4.0, 0.05) var web_ambient := 1.3
+@export_range(0.5, 4.0, 0.05) var web_ambient := 1.0
+@export_range(0.3, 1.5, 0.05) var web_saturation := 0.85
 
 @onready var world: World = $World
 @onready var sun: SkyClock = $Sun
@@ -158,7 +159,7 @@ func _derive() -> Dictionary:
 	var shadow: Array = Settings.SHADOWS[s.shadows]
 	return {name = "mobile" if mobile else "desktop", lod_far = leaf, lod_near = leaf - 30.0, bark_near = maxf(50.0, leaf - 20.0),
 		bark_range = leaf * 2.0, under_range = clampf(leaf * 0.5, 30.0, 75.0), shadow_distance = shadow[1] if shadow.size() > 0 else 50.0,
-		atlas = 256 if mobile else 512, ssr_steps = Settings.WATER_STEPS[s.water]}
+		atlas = 512 if s.textures == 1 else 256, ssr_steps = Settings.WATER_STEPS[s.water]}
 
 
 ## push the settings into the world; `key` names the one that changed ("" applies everything)
@@ -176,7 +177,8 @@ func apply_settings(key := "") -> void:
 	attrs.auto_exposure_enabled = s.auto_exposure
 	env.adjustment_enabled = true
 	env.adjustment_contrast = s.contrast
-	env.adjustment_saturation = s.saturation
+	# and its greens come out stronger than the phone's
+	env.adjustment_saturation = s.saturation * (web_saturation if compat else 1.0)
 	env.fog_density = base.fog * s.fog
 	env.fog_height_density = base.fog_height * s.fog
 	env.volumetric_fog_density = base.volumetric * s.fog
@@ -208,6 +210,8 @@ func apply_settings(key := "") -> void:
 		vp.scaling_3d_scale = s.scale
 		settle = 0.0
 	Engine.max_fps = s.fps_limit
+	vp.mesh_lod_threshold = Settings.LOD_PIXELS[s.detail]
+	vp.use_occlusion_culling = s.occlusion and not OS.has_feature("web")
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED)
 	# light and shadow
 	var sh: Array = Settings.SHADOWS[s.shadows]
@@ -280,17 +284,20 @@ func spawn() -> void:
 
 
 ## The browser's renderer (Compatibility) draws the physical sky grey and takes no sky light from
-## it: there the sky is the procedural one and the ambient light a fixed sky colour.
+## it: there the sky is the procedural one and the ambient light a fixed, warm forest colour.
 func _web_sky() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.22, 0.42, 0.78)
-	sky_mat.sky_horizon_color = Color(0.68, 0.76, 0.82)
+	sky_mat.sky_top_color = Color(0.3, 0.45, 0.7)
+	sky_mat.sky_horizon_color = Color(0.62, 0.66, 0.64)
 	sky_mat.ground_horizon_color = Color(0.4, 0.45, 0.4)
 	sky_mat.ground_bottom_color = Color(0.1, 0.12, 0.08)
 	sky_mat.sun_angle_max = 20.0
 	env.sky.sky_material = sky_mat
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.4, 0.5, 0.44)
+	env.ambient_light_color = Color(0.42, 0.44, 0.34)
+	# its sky reflections ignore the shade of the crowns and turn the forest floor blue; the river
+	# has its own reflections
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 
 
 ## the Inspector's values for the hunter; read every frame, so they can be changed while the game

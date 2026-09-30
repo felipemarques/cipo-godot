@@ -8,13 +8,13 @@ const PATH := "user://settings.cfg"
 ## the quality keys a preset sets
 const PRESETS := {
 	baixa = {scale = 0.6, dynamic = true, aa = "off", shadows = 1, ssao = false, volumetric = false, glow = false,
-		water = 0, forest = 0.5, plants = 0.35, leaf_dist = 70.0},
+		water = 0, forest = 0.5, plants = 0.35, leaf_dist = 70.0, detail = 0, occlusion = false, textures = 0},
 	media = {scale = 0.8, dynamic = true, aa = "msaa2", shadows = 2, ssao = false, volumetric = false, glow = true,
-		water = 1, forest = 0.75, plants = 0.6, leaf_dist = 95.0},
+		water = 1, forest = 0.75, plants = 0.6, leaf_dist = 95.0, detail = 1, occlusion = false, textures = 0},
 	alta = {scale = 1.0, dynamic = true, aa = "msaa2", shadows = 2, ssao = true, volumetric = true, glow = true,
-		water = 2, forest = 1.0, plants = 1.0, leaf_dist = 120.0},
+		water = 2, forest = 1.0, plants = 1.0, leaf_dist = 120.0, detail = 2, occlusion = true, textures = 1},
 	ultra = {scale = 1.0, dynamic = false, aa = "msaa4", shadows = 3, ssao = true, volumetric = true, glow = true,
-		water = 3, forest = 1.0, plants = 1.0, leaf_dist = 150.0},
+		water = 3, forest = 1.0, plants = 1.0, leaf_dist = 150.0, detail = 3, occlusion = true, textures = 1},
 }
 const PRESET_NAMES := {baixa = "Baixa", media = "Média", alta = "Alta", ultra = "Ultra"}
 
@@ -36,6 +36,8 @@ const SHADOWS := [
 	[DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, 150.0, 4096, 2],
 ]
 const WATER_STEPS := [12, 18, 24, 32]
+## how many pixels a simplification may shift before Godot swaps in the next level of detail
+const LOD_PIXELS := [4.0, 2.0, 1.0, 0.5]
 
 var values := {}
 var mobile := false

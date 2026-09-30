@@ -119,7 +119,8 @@ O menu abre com Esc, com Start no controle ou com ☰ no celular, e também pelo
   - limite de quadros e VSync;
   - sombras, SSAO, neblina volumétrica e bloom;
   - reflexos na água;
-  - densidade das árvores, vegetação rasteira e distância das copas.
+  - densidade das árvores, vegetação rasteira e distância das copas;
+  - desempenho: detalhe dos modelos (LOD), oclusão pelo relevo e texturas das folhas.
 - **Controles:** a tabela de teclas e botões.
 
 **Achar os cipós.**
@@ -190,8 +191,11 @@ python3 tools/serve_web.py 8060
 
 - No navegador o Godot usa o renderizador Compatibility (WebGL2). Por isso:
   - não há neblina volumétrica nem SSAO;
-  - não há exposição automática: no lugar dela, uma exposição fixa (`Game → Web → Web Exposure` e `Web Ambient` no Inspector);
-  - o céu físico vira o céu procedural do Godot, porque o físico sai cinza e não ilumina a cena nesse renderizador.
+  - não há exposição automática (o APK também não tem: ela só existe no Forward+ do PC);
+  - o céu físico vira o céu procedural do Godot, porque o físico sai cinza e não ilumina a cena nesse renderizador;
+  - a luz do céu é uma cor fixa e quente, e os reflexos do céu ficam desligados: sem isso o chão da mata fica azulado;
+  - a cor e o brilho foram acertados comparando as mesmas vistas com o renderizador Mobile, o do APK (`tests/shots.tscn -- --look`, rodado com `--rendering-method mobile` e `--rendering-method gl_compatibility`); os ajustes ficam em `Game → Web` no Inspector (exposição, luz do céu, saturação);
+  - não há oclusão pelo relevo (o Godot da web não tem).
 - O som é gerado sem thread e leva menos de 1 s.
 - O som é misturado pelo próprio Godot (`audio/general/default_playback_type.web = Stream`). No modo padrão da web ("Sample"), cada som toca direto pelo navegador, e os canais que o jogo cria na hora (mata, pássaros, vento) não existem para ele: o resultado era silêncio.
 - O mundo leva uns 10 s para ser gerado no navegador (no PC são 2,5 s).
@@ -205,16 +209,24 @@ G=~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64
 $G --headless --path . -s tests/logic.gd -- --defaults
 $G --path . tests/shots.tscn -- /tmp/shots --defaults
 $G --path . tests/shots.tscn -- /tmp/shots --defaults --menu
+$G --path . --rendering-method mobile tests/shots.tscn -- /tmp/look-mobile --defaults --look
 $G --path . tests/bench.tscn -- --defaults
 ```
 
 ## Desempenho
 
-Numa GTX 1650, em 1280×720, a GPU leva cerca de 22 ms por quadro no perfil Alta.
+Numa GTX 1650, em 1280×720, a GPU leva cerca de 12 ms por quadro no perfil Alta (`tests/bench.tscn`).
 
 A resolução dinâmica reduz a resolução 3D (o FSR 1 reamostra a imagem) quando o quadro passa do tempo de um quadro a 60 fps, ou ao limite escolhido. O HUD mostra o fps e a resolução atual.
 
 No celular, o jogo começa em Média. SSAO e neblina volumétrica ficam desligadas, porque o renderizador Mobile não tem.
+
+Técnicas usadas:
+- **LOD:** o terreno e os troncos ganham níveis de detalhe gerados na hora (`ImporterMesh.generate_lods`); o Godot troca de nível pelo tamanho na tela. A opção "Detalhe dos modelos" define quantos pixels a simplificação pode deslocar (Baixo 4, Médio 2, Alto 1, Máximo 0,5). No lugar de largada, o LOD corta de 1,13 para 0,86 milhão de triângulos por quadro. As árvores já tinham LOD próprio: versões perto/longe com `visibility_range` e folhas que somem com dithering.
+- **Culling:** o frustum culling é do próprio Godot, e a floresta e o terreno são divididos em blocos para ele descartar o que está fora da tela. A oclusão usa uma cópia grosseira do relevo, afundada 2 m, como oclusor (`OccluderInstance3D`): o que um morro esconde não é desenhado. Como a mata é quase plana, o ganho só aparece atrás dos morros; ela vem ligada no Alta e no Ultra e desligada no Baixa e no Média (no celular custaria CPU à toa).
+- **Batching:** as árvores são `MultiMesh` (uma chamada de desenho por bloco e peça); o corpo de cada indígena é uma só malha com esqueleto (antes, uma malha por osso); as casas são malhas combinadas.
+- **Texturas e materiais:** as folhas vêm de um atlas desenhado na hora, com mipmaps, de 256 px (Leves) ou 512 px (Nítidas); o ruído do chão é uma textura pequena em vez de cálculo por pixel; poucos materiais, compartilhados por toda a floresta.
+- **Efeitos de longe:** troncos distantes e folhas não projetam sombra (a sombra das copas vem de um substituto simples); indígenas a mais de 40 m também não; os que estão longe pensam na metade da taxa e somem além de certa distância; cipós longe ou parados "dormem"; respingos e sons só perto da câmera; o detalhe do chão some com a distância.
 
 `--defaults` roda com as configurações padrão e não grava configurações nem recordes, para os testes não mexerem no que é seu.
 

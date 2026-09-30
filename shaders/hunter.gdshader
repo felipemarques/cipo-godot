@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
-// The hunter's skin and ornaments. Each bone is its own mesh, so VERTEX is in bone space.
-// CUSTOM0: (bone, material). Materials: 0 skin (painted), 1 hair, 2 cotton dyed with urucum,
+// The hunter's skin and ornaments, on a skinned mesh. CUSTOM0: (bone, material); CUSTOM1: the
+// position in the bone's own frame, which the paint patterns follow. Materials: 0 skin (painted), 1 hair, 2 cotton dyed with urucum,
 // 3 white beads and bands, 4 macaw feathers, 5 woven straw.
 
 #include "res://shaders/noise.gdshaderinc"
@@ -69,11 +69,12 @@ float feather_alpha(vec2 uv) {
 }
 
 void vertex() {
-	lp = VERTEX;
+	// VERTEX is already skinned; the position in the bone's own frame comes in CUSTOM1
+	lp = CUSTOM1.xyz;
 	bm = CUSTOM0.xy;
 	if (CUSTOM0.y > 3.5 && CUSTOM0.y < 4.5) {
 		// feathers flutter in the airflow
-		VERTEX += vec3(0.0, 0.0, -1.0) * UV.y * UV.y * (0.03 + 0.02 * sin(TIME * 23.0 + VERTEX.x * 40.0));
+		VERTEX += NORMAL * UV.y * UV.y * (0.02 * sin(TIME * 23.0 + CUSTOM1.x * 40.0));
 	}
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }

@@ -138,10 +138,11 @@ static func build_meshes(material: Material) -> Node3D:
 			arrays[Mesh.ARRAY_VERTEX] = verts
 			arrays[Mesh.ARRAY_NORMAL] = norms
 			arrays[Mesh.ARRAY_INDEX] = idx
-			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			mesh.surface_set_material(0, material)
+			# with automatic levels of detail: distant chunks are drawn with fewer triangles
+			var im := ImporterMesh.new()
+			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, material)
+			im.generate_lods(25.0, 60.0, [])
 			var mi := MeshInstance3D.new()
-			mi.mesh = mesh
+			mi.mesh = im.get_mesh()
 			root.add_child(mi)
 	return root

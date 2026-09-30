@@ -524,7 +524,7 @@ func _proto(kind: String, grow: Callable) -> Dictionary:
 					foot[j * 9 + i] += c[3] * (1.0 - d * d) * 0.35
 	var p := {
 		kind = kind, trunk_r = r, extent = extent, high = high, foot = foot,
-		bark = bark.commit(mats.bark), leaves = leaves.commit(mats.under if kind == "plant" else mats.leaves),
+		bark = bark.commit(mats.bark, null, true), leaves = leaves.commit(mats.under if kind == "plant" else mats.leaves),
 		far = far.commit(mats.far) if far != null else null, bark_low = bark_low.commit(mats.bark) if bark_low != null else null,
 		cells = {}, far_xf = [],
 	}
@@ -629,7 +629,7 @@ func _emit_unique(parent: Node3D, node_name: String) -> void:
 	for c in crowns:
 		_stamp(c[0], c[1], c[2], c[3])
 	var near_r: float = quality.bark_near
-	for part in [[bark.commit(mats.bark), 0.0, near_r, true], [bark_low.commit(mats.bark), near_r, quality.bark_range, true],
+	for part in [[bark.commit(mats.bark, null, true), 0.0, near_r, true], [bark_low.commit(mats.bark), near_r, quality.bark_range, false],
 			[leaves.commit(mats.leaves), 0.0, 0.0, false], [far.commit(mats.far), 0.0, 0.0, true]]:
 		var mi := MeshInstance3D.new()
 		mi.name = node_name
@@ -902,7 +902,8 @@ func _instance(parent: Node3D, p: Dictionary) -> void:
 			if mesh.get_surface_count() == 0:
 				continue
 			var mmi := _multimesh(mesh, list, center)
-			if part[1] == "plant" or part[1] == "crown":
+			# distant trunks start where the shadows end: they need not cast any
+			if part[1] == "plant" or part[1] == "crown" or part[1] == "bark_far":
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif part[1] == "shadow":
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY

@@ -29,6 +29,7 @@ var route: SwingRoute
 var vines: Vines
 var npcs: Array = [] # {kind, p, body, brain, acc, near}
 var cells := {}
+const SHADOW_BEYOND := 40.0 # no shadow from people farther than this
 var always_active := false # tests: nobody pauses however far from the camera
 var prof := {think = 0, move = 0, pose = 0, frames = 0} # microseconds, for the tests
 var _rng := RandomNumberGenerator.new()
@@ -156,6 +157,7 @@ func update(dt: float, cam: Camera3D) -> void:
 		n.body.visible = n.near
 		if not n.near:
 			continue
+		n.body.cast_shadows(d < SHADOW_BEYOND)
 		# farther away they think and move at half the rate
 		n.acc += dt
 		if d > HALF_RATE_BEYOND and n.acc < 1.0 / 30.0 and not always_active:

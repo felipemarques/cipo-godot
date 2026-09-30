@@ -9,6 +9,9 @@ var out := "user://shots"
 
 
 func _ready() -> void:
+	# stay out of the way of whoever is using the computer: no focus, off the screen
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	DisplayServer.window_set_position(Vector2i(DisplayServer.screen_get_size().x + 200, 0))
 	for a in OS.get_cmdline_user_args():
 		if not a.begins_with("--"):
 			out = a
@@ -205,6 +208,32 @@ func _shots() -> void:
 		await frames(40)
 		get_viewport().get_texture().get_image().save_png(out.path_join("v5-scaled.png"))
 		return
+	if "--look" in OS.get_cmdline_user_args():
+		# the same few views under each renderer, to compare the looks (--rendering-method ...)
+		game.people.set_count(0)
+		await shot("look-1-spawn")
+		game.cam.pitch = 0.9
+		await shot("look-2-canopy")
+		var to_sun: Vector3 = game.sun.global_transform.basis.z
+		game.cam.yaw = atan2(to_sun.x, to_sun.z)
+		game.cam.pitch = 0.12
+		await shot("look-5-sunward")
+		var lx := 30.0
+		var lz := Terrain.river_center(lx) + Terrain.river_width(lx) * 0.9
+		p.mode = "ground"
+		p.pos = Vector3(lx, Terrain.height(lx, lz) + 0.95, lz)
+		p.speed = 0.0
+		game.cam.yaw = PI
+		game.cam.pitch = 0.08
+		game.cam.dist = 5.0
+		await shot("look-3-river")
+		var la: Vector3 = game.route.anchors[3]
+		game.pov = false
+		game.cam.pitch = 0.5
+		game.cam.dist = 16.0
+		p.pos = Vector3(la.x, Terrain.height(la.x, la.z) + 0.95, la.z)
+		await shot("look-4-high")
+		return
 	if "--water-debug" in OS.get_cmdline_user_args():
 		var x := 30.0
 		p.mode = "water"
@@ -216,6 +245,7 @@ func _shots() -> void:
 			game.water_mat.set_shader_parameter("debug", d)
 			await shot("water-debug-%d" % d)
 		return
+	game.people.set_count(0) # the others would get in the way of the scripted run
 	await shot("01-spawn")
 	# the camera swings round to the side for a look at the body
 	game.cam.yaw += 1.3

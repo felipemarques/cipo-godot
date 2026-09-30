@@ -7,6 +7,9 @@ var game
 
 
 func _ready() -> void:
+	# stay out of the way of whoever is using the computer: no focus, off the screen
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	DisplayServer.window_set_position(Vector2i(DisplayServer.screen_get_size().x + 200, 0))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while not game.ready_to_play:
@@ -35,12 +38,16 @@ func _ready() -> void:
 		sun.shadow_enabled = true
 		game.world.generated.get_node("River").visible = true
 		game.world.generated.get_node("Terrain").visible = true
+		vp.use_occlusion_culling = true
+		vp.mesh_lod_threshold = 1.0
 	var cases := [
 		["everything", func(): all_on.call()],
 		["half resolution", func():
 			vp.scaling_3d_scale = 0.5],
 		["back to full", func():
 			vp.scaling_3d_scale = 1.0],
+		["- occlusion culling", func(): vp.use_occlusion_culling = false],
+		["- LOD (full detail)", func(): vp.mesh_lod_threshold = 0.0],
 		["- glow", func(): env.glow_enabled = false],
 		["- volumetric fog", func(): env.volumetric_fog_enabled = false],
 		["- ssao", func(): env.ssao_enabled = false],

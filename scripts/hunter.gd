@@ -2,7 +2,7 @@
 class_name Hunter
 extends Node3D
 
-## The hunter: a procedural body of lofted segments, one mesh per bone (rigid skinning), painted in
+## The hunter: a procedural body of lofted segments on an 18-bone skeleton (rigid skinning), painted in
 ## the shader with black genipapo patterns and red urucum, with a cotton waistband, arm and knee
 ## bands, a bead necklace and a macaw-feather cocar. Posed every frame from the player's pose vector.
 ##
@@ -15,7 +15,7 @@ const M_WHITE := 3.0
 const M_FEATHER := 4.0
 const M_STRAW := 5.0
 
-var bones: Array[Node3D] = []
+var skeleton: Skeleton3D
 var material: ShaderMaterial
 var grip_ref := Vector3.ZERO
 
@@ -27,11 +27,16 @@ var pelvis := Vector3.ZERO
 var hands := Vector3.ZERO
 
 var _kits: Array = []
-static var _meshes: Array = [] # built once, shared by every body
+static var _mesh: ArrayMesh # built once, shared by every body
+static var _spear: ArrayMesh
 
 
 ## `look` varies the people of the forest: {paint, urucum, feathers (0 macaw, 1 blue-and-yellow
 ## macaw, 2 harpy eagle), cocar, cloth (Color), skin, spear}
+##
+## The body is a single mesh skinned to an 18-bone skeleton (one draw call per person): every vertex
+## belongs wholly to one bone and is stored in that bone's own frame, so the bones' rest poses are
+## all the identity and their poses are simply the forward kinematics of the pose vector.
 func _init(look := {}) -> void:
 	name = "Hunter"
 	material = ShaderMaterial.new()
@@ -44,48 +49,102 @@ func _init(look := {}) -> void:
 	material.set_shader_parameter("cloth", Vector3(cloth.r, cloth.g, cloth.b))
 	material.set_shader_parameter("skin_tone", look.get("skin", 1.0))
 	grip_ref = Pose.grip_offset()
-	if _meshes.is_empty():
+	if _mesh == null:
 		for b in Pose.BONES:
 			_kits.append(MeshKit.new())
 		_build()
-		for b in Pose.BONES:
-			var kit: MeshKit = _kits[b]
-			_meshes.append(kit.commit() if kit.vc() > 0 else null)
+		_mesh = _skinned(_kits)
 		_kits.clear()
+		_spear = _skinned([_spear_kit()])
+	skeleton = Skeleton3D.new()
+	skeleton.name = "Skeleton"
+	var skin := Skin.new()
 	for b in Pose.BONES:
-		var node := Node3D.new()
-		node.name = "Bone%d" % b
-		add_child(node)
-		bones.append(node)
-		if _meshes[b] == null:
-			continue
-		var mi := MeshInstance3D.new()
-		mi.mesh = _meshes[b]
-		mi.material_override = material
-		mi.name = "Mesh"
-		node.add_child(mi)
+		skeleton.add_bone("b%d" % b)
+		skin.add_bind(b, Transform3D.IDENTITY)
+	add_child(skeleton)
+	var parts := [_mesh]
 	if look.get("spear", false):
-		# a hunting spear in the right hand: a palm-wood shaft, a bamboo point
-		var kit := MeshKit.new()
-		var shaft := [Vector3(0, -0.08, -0.95), Vector3(0, -0.08, 1.05)]
-		var n := 6
-		for i in 2:
-			for s in n + 1:
-				var th := float(s) / n * TAU
-				var d := Vector3(cos(th), sin(th), 0)
-				kit.vertex(shaft[i] + d * 0.018, d, 0.0, 0.0, Pose.HAND_R, 5.0)
-		for s in n:
-			kit.tri(s, s + n + 1, s + 1)
-			kit.tri(s + 1, s + n + 1, s + n + 2)
-		var tip := Vector3(0, -0.08, 1.35)
-		var t0 := kit.vc()
-		kit.vertex(tip, Vector3.BACK, 0.0, 0.0, Pose.HAND_R, 1.0)
-		for s in n:
-			kit.tri(n + 1 + s, t0, n + 1 + s + 1)
+		parts.append(_spear)
+	for m in parts:
 		var mi := MeshInstance3D.new()
-		mi.mesh = kit.commit()
+		mi.mesh = m
+		mi.skin = skin
 		mi.material_override = material
-		bones[Pose.HAND_R].add_child(mi)
+		# the skeleton node follows the pelvis, so the body stays within a few metres of it
+		mi.custom_aabb = AABB(Vector3(-2.5, -2.5, -2.5), Vector3(5, 5, 5))
+		skeleton.add_child(mi)
+		mi.skeleton = NodePath("..")
+
+
+## whether the body casts a shadow (people far away do not: nobody would see it)
+func cast_shadows(on: bool) -> void:
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for mi in skeleton.get_children():
+		if mi.cast_shadow != mode:
+			mi.cast_shadow = mode
+
+
+## the per-bone pieces as one skinned mesh; CUSTOM0 carries (bone, material), CUSTOM1 the position
+## in the bone's frame (the shader paints by it)
+static func _skinned(kits: Array) -> ArrayMesh:
+	var V := PackedVector3Array()
+	var N := PackedVector3Array()
+	var UV := PackedVector2Array()
+	var C0 := PackedFloat32Array()
+	var C1 := PackedFloat32Array()
+	var B := PackedInt32Array()
+	var W := PackedFloat32Array()
+	var I := PackedInt32Array()
+	for kit in kits:
+		var k: MeshKit = kit
+		var base := V.size()
+		V.append_array(k.v)
+		N.append_array(k.n)
+		UV.append_array(k.uv)
+		C0.append_array(k.c0)
+		for i in k.v.size():
+			var p := k.v[i]
+			C1.append_array([p.x, p.y, p.z, 0.0])
+			B.append_array([int(k.c0[i * 4]), 0, 0, 0])
+			W.append_array([1.0, 0.0, 0.0, 0.0])
+		# Godot's front faces wind clockwise: flip
+		for t in range(0, k.idx.size(), 3):
+			I.append_array([base + k.idx[t], base + k.idx[t + 2], base + k.idx[t + 1]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = V
+	arrays[Mesh.ARRAY_NORMAL] = N
+	arrays[Mesh.ARRAY_TEX_UV] = UV
+	arrays[Mesh.ARRAY_CUSTOM0] = C0
+	arrays[Mesh.ARRAY_CUSTOM1] = C1
+	arrays[Mesh.ARRAY_BONES] = B
+	arrays[Mesh.ARRAY_WEIGHTS] = W
+	arrays[Mesh.ARRAY_INDEX] = I
+	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	return mesh
+
+
+## a hunting spear in the right hand: a palm-wood shaft, a dark point
+static func _spear_kit() -> MeshKit:
+	var kit := MeshKit.new()
+	var shaft := [Vector3(0, -0.08, -0.95), Vector3(0, -0.08, 1.05)]
+	var n := 6
+	for i in 2:
+		for s in n + 1:
+			var th := float(s) / n * TAU
+			var d := Vector3(cos(th), sin(th), 0)
+			kit.vertex(shaft[i] + d * 0.018, d, 0.0, 0.0, Pose.HAND_R, 5.0)
+	for s in n:
+		kit.tri(s, s + n + 1, s + 1)
+		kit.tri(s + 1, s + n + 1, s + n + 2)
+	var t0 := kit.vc()
+	kit.vertex(Vector3(0, -0.08, 1.35), Vector3.BACK, 0.0, 0.0, Pose.HAND_R, 1.0)
+	for s in n:
+		kit.tri(n + 1 + s, t0, n + 1 + s + 1)
+	return kit
 
 
 ## rings: [along, rx, rr, cx, cr] around `axis`; domes close the ends
@@ -250,12 +309,13 @@ func pose(state: Dictionary, hide_head := false) -> void:
 	if ground != null:
 		var g0: float = ground.call(state.pelvis.x, state.pelvis.z)
 		Pose.leg_ik(WR, WP, func(A: Vector3) -> float: return clampf(ground.call(A.x, A.z) - (g0 - drop), -0.35, 0.5))
+	# the skeleton sits at the pelvis; the bones are posed relative to it
+	global_position = pel
 	for b in Pose.BONES:
-		var basis := WR[b]
+		skeleton.set_bone_pose_position(b, WP[b] - pel)
+		skeleton.set_bone_pose_rotation(b, WR[b].get_rotation_quaternion())
 		# first person: collapse the head and cocar so the camera does not see them from inside
-		if hide_head and b == Pose.HEAD:
-			basis = basis.scaled(Vector3.ONE * 0.001)
-		bones[b].global_transform = Transform3D(basis, WP[b])
+		skeleton.set_bone_pose_scale(b, Vector3.ONE * (0.001 if hide_head and b == Pose.HEAD else 1.0))
 	head_pos = WP[Pose.HEAD] + WR[Pose.HEAD] * Vector3(0, 0.12, 0.05)
 	head_fwd = WR[Pose.HEAD] * Vector3(0, 0, 1)
 	center = WP[Pose.SPINE] + WR[Pose.SPINE] * Vector3(0, 0.15, 0)

@@ -73,7 +73,9 @@ static func frames(points: Array) -> Array:
 	return out
 
 
-func commit(material: Material = null, mesh: ArrayMesh = null) -> ArrayMesh:
+## the mesh, optionally with automatic levels of detail: simplified versions of it that Godot swaps
+## in as it gets smaller on screen (made with meshoptimizer; open edges stay put)
+func commit(material: Material = null, mesh: ArrayMesh = null, lod := false) -> ArrayMesh:
 	if mesh == null:
 		mesh = ArrayMesh.new()
 	if v.size() == 0:
@@ -91,6 +93,11 @@ func commit(material: Material = null, mesh: ArrayMesh = null) -> ArrayMesh:
 	arrays[Mesh.ARRAY_CUSTOM0] = c0
 	arrays[Mesh.ARRAY_INDEX] = flipped
 	var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if lod:
+		var im := ImporterMesh.new()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, material, "", flags)
+		im.generate_lods(25.0, 60.0, [])
+		return im.get_mesh()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	if material:
 		mesh.surface_set_material(mesh.get_surface_count() - 1, material)

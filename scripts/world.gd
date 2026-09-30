@@ -124,6 +124,7 @@ func build(q: Dictionary) -> void:
 	progress.emit("Acendendo a manhã…")
 	await get_tree().process_frame
 	_build_water()
+	_occluder()
 	vines = Vines.new(route, mats.vine)
 	generated.add_child(vines)
 	spawn_vine = _spawn_vine()
@@ -210,6 +211,36 @@ func _noise_texture() -> Texture2D:
 	var img := n.get_seamless_image(256, 256, false, false, 0.1, true)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+## The lie of the land as an occluder: what a hill hides is not drawn (occlusion culling). A coarse
+## copy of the ground, sunk a couple of metres so that it never hides anything that is visible.
+func _occluder() -> void:
+	if OS.has_feature("web"):
+		return # the browser build has no occlusion culling
+	var n := 80
+	var step := Terrain.WORLD_HALF * 2.0 / n
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for j in n + 1:
+		for i in n + 1:
+			var x := -Terrain.WORLD_HALF + i * step
+			var z := -Terrain.WORLD_HALF + j * step
+			# the lowest ground around this vertex, then lower still
+			var h := Terrain.height(x, z)
+			for d in [Vector2(step, 0), Vector2(-step, 0), Vector2(0, step), Vector2(0, -step)]:
+				h = minf(h, Terrain.height(x + d.x * 0.5, z + d.y * 0.5))
+			verts.append(Vector3(x, h - 2.0, z))
+	for j in n:
+		for i in n:
+			var a := j * (n + 1) + i
+			idx.append_array([a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1])
+	var occ := ArrayOccluder3D.new()
+	occ.set_arrays(verts, idx)
+	var oi := OccluderInstance3D.new()
+	oi.name = "Occluder"
+	oi.occluder = occ
+	generated.add_child(oi)
 
 
 ## the river surface: a grid only where there is (or could be) water
