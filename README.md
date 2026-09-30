@@ -179,10 +179,14 @@ O mesmo projeto também é exportado para a web, sem threads, para rodar em qual
 
 ```bash
 ~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release "Web" build/web/index.html
-cd build/web && python3 -m http.server 8060
+python3 tools/serve_web.py 8060
 ```
 
-Depois é só abrir `http://127.0.0.1:8060` no navegador.
+`tools/serve_web.py` serve por **HTTPS** na rede local: fora do localhost, o navegador só roda jogos Godot em "contexto seguro".
+- Na primeira vez ele cria um certificado próprio para os endereços desta máquina (`build/cert`).
+- Cada navegador avisa uma vez que o certificado não é reconhecido: "Avançado → Continuar".
+- Ele mostra os endereços ao iniciar, por exemplo `https://192.168.1.146:8060/`.
+- Se houver um `cipo-livre.apk` dentro de `build/web`, ele também pode ser baixado no celular por esse endereço.
 
 - No navegador o Godot usa o renderizador Compatibility (WebGL2). Por isso:
   - não há neblina volumétrica nem SSAO;
