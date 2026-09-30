@@ -57,8 +57,12 @@ func _ready() -> void:
 		b.max_distance = 120.0
 		add_child(b)
 		_birds.append(b)
-	_thread = Thread.new()
-	_thread.start(_bake)
+	# the web build has no threads: there the sounds are made on the main thread, once
+	if OS.has_feature("web"):
+		_bake.call_deferred()
+	else:
+		_thread = Thread.new()
+		_thread.start(_bake)
 
 
 func _bus(bus_name: String, send: String) -> int:
@@ -138,7 +142,8 @@ func _bake() -> void:
 
 
 func _baked(out: Dictionary, ms: int) -> void:
-	_thread.wait_to_finish()
+	if _thread != null:
+		_thread.wait_to_finish()
 	for k in out:
 		clips[k] = []
 		for data in out[k]:

@@ -87,7 +87,12 @@ float d_ggx(float noh, float r) {
 
 vec3 view_at(vec2 uv, mat4 inv_proj) {
 	float z = texture(depth_tex, uv).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// OpenGL (the web): depth runs -1..1 in clip space
+	vec4 v = inv_proj * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0);
+#else
 	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, z, 1.0);
+#endif
 	return v.xyz / v.w;
 }
 

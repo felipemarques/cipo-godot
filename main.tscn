@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bf76ofpffi20l"]
 
-[ext_resource type="Script" path="res://scripts/game.gd" id="1_h2yge"]
-[ext_resource type="Script" path="res://scripts/sky_clock.gd" id="2_1bvp3"]
-[ext_resource type="Script" path="res://scripts/world.gd" id="3_lquwl"]
+[ext_resource type="Script" uid="uid://dex6t3gs6jpgr" path="res://scripts/game.gd" id="1_h2yge"]
+[ext_resource type="Script" uid="uid://cq3w773q0pdyy" path="res://scripts/sky_clock.gd" id="2_1bvp3"]
+[ext_resource type="Script" uid="uid://bd7fhn58pou0b" path="res://scripts/world.gd" id="3_lquwl"]
 
 [sub_resource type="PhysicalSkyMaterial" id="PhysicalSkyMaterial_7mycd"]
 mie_coefficient = 0.006
@@ -64,7 +64,7 @@ environment = SubResource("Environment_5vw27")
 camera_attributes = SubResource("CameraAttributesPractical_kek77")
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1273639502]
-transform = Transform3D(-0.51925147, -0.35948226, 0.77533895, 0, 0.90723085, 0.4206333, -0.8546215, 0.21841446, -0.4710809, 0, 0, 0)
+transform = Transform3D(-0.5192515, -0.35948226, 0.7753389, 0, 0.90723085, 0.4206333, -0.85462147, 0.2184145, -0.47108093, 0, 0, 0)
 light_color = Color(0.88516784, 0.8288977, 0.7033788, 1)
 light_energy = 2.6
 light_volumetric_fog_energy = 1.4
@@ -83,7 +83,7 @@ script = ExtResource("3_lquwl")
 transform = Transform3D(-0.80901706, 0, 0.5877852, 0, 1, 0, -0.5877852, 0, -0.80901706, 98.2754, 0.67169017, 60.414124)
 
 [node name="Camera" type="Camera3D" parent="." unique_id=1818441229]
-transform = Transform3D(0.7650827, 0.07293282, -0.63978845, 0, 0.9935652, 0.11326166, 0.64393204, -0.086654544, 0.76015955, 95.519745, 2.8716903, 63.3563)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 103.03651, 1.5409994, 62.47075)
 current = true
 fov = 62.0
 near = 0.12

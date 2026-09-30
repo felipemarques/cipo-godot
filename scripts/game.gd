@@ -23,6 +23,12 @@ extends Node3D
 @export_range(0.5, 6.0, 0.1, "suffix:m/s") var climb_up_speed := 2.0
 @export_range(0.5, 6.0, 0.1, "suffix:m/s") var climb_down_speed := 2.8
 
+@export_group("Web")
+## exposure in the browser, where there is no auto exposure (Compatibility renderer)
+@export_range(0.5, 4.0, 0.05) var web_exposure := 1.25
+## sky light in the browser
+@export_range(0.5, 4.0, 0.05) var web_ambient := 1.3
+
 @onready var world: World = $World
 @onready var sun: SkyClock = $Sun
 @onready var camera: Camera3D = $Camera
@@ -77,8 +83,9 @@ var event_log: Array = [] # every player event, for tests
 
 
 func _ready() -> void:
-	mobile = OS.has_feature("mobile") or "--mobile" in OS.get_cmdline_user_args()
-	settings = Settings.new(mobile)
+	mobile = OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or "--mobile" in OS.get_cmdline_user_args()
+	var basic := RenderingServer.get_current_rendering_method() != "forward_plus"
+	settings = Settings.new(mobile or OS.has_feature("web"), basic)
 	if "--defaults" in OS.get_cmdline_user_args():
 		settings.persist = false
 	else:
@@ -89,7 +96,9 @@ func _ready() -> void:
 		# phones have tiny pixels: scale the whole interface
 		get_tree().root.content_scale_factor = clampf(DisplayServer.screen_get_dpi() / 160.0 * 0.75, 1.0, 3.0)
 	_tunables()
-	base = {fog = env.fog_density, fog_height = env.fog_height_density, volumetric = env.volumetric_fog_density,
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		_web_sky()
+	base = {ambient = env.ambient_light_energy, fog = env.fog_density, fog_height = env.fog_height_density, volumetric = env.volumetric_fog_density,
 		scatter = env.fog_sun_scatter, rays = sun.light_volumetric_fog_energy}
 	_setup_input()
 	_build_hud()
@@ -160,7 +169,10 @@ func apply_settings(key := "") -> void:
 	# light
 	if all or key == "hour":
 		set_time(s.hour)
-	env.tonemap_exposure = pow(2.0, s.brightness)
+	# the web's renderer has no auto exposure: a fixed, brighter exposure and more sky light instead
+	var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	env.tonemap_exposure = pow(2.0, s.brightness) * (web_exposure if compat else 1.0)
+	env.ambient_light_energy = base.ambient * (web_ambient if compat else 1.0)
 	attrs.auto_exposure_enabled = s.auto_exposure
 	env.adjustment_enabled = true
 	env.adjustment_contrast = s.contrast
@@ -205,8 +217,8 @@ func apply_settings(key := "") -> void:
 		sun.directional_shadow_max_distance = sh[1]
 		RenderingServer.directional_shadow_atlas_set_size(sh[2], true)
 		RenderingServer.directional_soft_shadow_filter_set_quality(sh[3])
-	env.ssao_enabled = s.ssao and not mobile
-	env.volumetric_fog_enabled = s.volumetric and not mobile
+	env.ssao_enabled = s.ssao and not settings.basic
+	env.volumetric_fog_enabled = s.volumetric and not settings.basic
 	env.glow_enabled = s.glow
 	water_mat.set_shader_parameter("ssr_steps", quality.ssr_steps)
 	water_mat.set_shader_parameter("step_grow", 1.24 if quality.ssr_steps >= 24 else 1.36)
@@ -265,6 +277,20 @@ func spawn() -> void:
 		people.share_cells(player.cells)
 	cam = {yaw = h, pitch = 0.16, dist = 3.7, target = null, idle = 0.0, cur_dist = -1.0, fov = 62.0}
 	vines.reset()
+
+
+## The browser's renderer (Compatibility) draws the physical sky grey and takes no sky light from
+## it: there the sky is the procedural one and the ambient light a fixed sky colour.
+func _web_sky() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.22, 0.42, 0.78)
+	sky_mat.sky_horizon_color = Color(0.68, 0.76, 0.82)
+	sky_mat.ground_horizon_color = Color(0.4, 0.45, 0.4)
+	sky_mat.ground_bottom_color = Color(0.1, 0.12, 0.08)
+	sky_mat.sun_angle_max = 20.0
+	env.sky.sky_material = sky_mat
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.4, 0.5, 0.44)
 
 
 ## the Inspector's values for the hunter; read every frame, so they can be changed while the game

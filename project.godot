@@ -36,6 +36,7 @@ environment/volumetric_fog/volume_size=48
 environment/volumetric_fog/volume_depth=48
 environment/defaults/default_clear_color=Color(0.35, 0.45, 0.55, 1)
 scaling_3d/mode.mobile=0
+scaling_3d/mode.web=0
 
 [shader_globals]
 

@@ -39,19 +39,23 @@ const WATER_STEPS := [12, 18, 24, 32]
 
 var values := {}
 var mobile := false
+var basic := false # the Mobile or Compatibility (web) renderer: no SSAO, no volumetric fog
 var persist := true # tests run on the defaults and leave the saved settings alone
 
 
-func _init(is_mobile: bool) -> void:
-	mobile = is_mobile
+## `light`: a phone or a browser — a lighter preset and fewer people by default
+func _init(light: bool, basic_renderer := false) -> void:
+	mobile = light
+	basic = basic_renderer
 	values = DEFAULTS.duplicate()
 	var preset := "media" if mobile else "alta"
 	values.preset = preset
 	values.merge(PRESETS[preset], true)
 	if mobile:
+		values.npcs = 1
+	if basic:
 		values.ssao = false
 		values.volumetric = false
-		values.npcs = 1
 
 
 func get_value(key: String):
@@ -67,7 +71,7 @@ func set_value(key: String, v) -> void:
 
 func apply_preset(name: String) -> void:
 	values.merge(PRESETS[name], true)
-	if mobile:
+	if basic:
 		values.ssao = false
 		values.volumetric = false
 	values.preset = name
@@ -78,7 +82,7 @@ func _matching_preset() -> String:
 		var same := true
 		for k in PRESETS[name]:
 			var want = PRESETS[name][k]
-			if mobile and (k == "ssao" or k == "volumetric"):
+			if basic and (k == "ssao" or k == "volumetric"):
 				want = false
 			if values[k] != want:
 				same = false

@@ -173,6 +173,26 @@ Já está configurado: os modelos de exportação do Godot estão em `~/.local/s
 
 Para publicar na Play Store falta uma chave de release própria e o formato AAB (`gradle_build/export_format`).
 
+## Web (navegador)
+
+O mesmo projeto também é exportado para a web, sem threads, para rodar em qualquer servidor comum:
+
+```bash
+~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release "Web" build/web/index.html
+cd build/web && python3 -m http.server 8060
+```
+
+Depois é só abrir `http://127.0.0.1:8060` no navegador.
+
+- No navegador o Godot usa o renderizador Compatibility (WebGL2). Por isso:
+  - não há neblina volumétrica nem SSAO;
+  - não há exposição automática: no lugar dela, uma exposição fixa (`Game → Web → Web Exposure` e `Web Ambient` no Inspector);
+  - o céu físico vira o céu procedural do Godot, porque o físico sai cinza e não ilumina a cena nesse renderizador.
+- O som é gerado sem thread e leva menos de 1 s.
+- O mundo leva uns 10 s para ser gerado no navegador (no PC são 2,5 s).
+- Tamanho: o jogo em si ocupa 380 KB; o motor do Godot em WebAssembly, 38 MB (uns 9 MB pela rede, se o servidor comprimir).
+- Para publicar: a pasta `build/web` pode ir para o itch.io (aceita projetos Godot direto) ou para qualquer hospedagem de arquivos estáticos, como GitHub Pages ou Netlify.
+
 ## Testes
 
 ```bash

@@ -364,10 +364,11 @@ func _quality_tab() -> void:
 	k = _key("shadows")
 	_choice(v, "Sombras", [[0, "Desligadas"], [1, "Baixas"], [2, "Médias"], [3, "Altas"]], k[0], k[1])
 	k = _key("ssao")
-	var ssao := _toggle(v, "Oclusão de ambiente (SSAO)", k[0], k[1], "não disponível no celular" if mobile else "")
+	var basic: bool = settings.basic
+	var ssao := _toggle(v, "Oclusão de ambiente (SSAO)", k[0], k[1], "só na versão de PC" if basic else "")
 	k = _key("volumetric")
-	var vol := _toggle(v, "Neblina volumétrica", k[0], k[1], "não disponível no celular" if mobile else "raios de sol entre as copas")
-	if mobile:
+	var vol := _toggle(v, "Neblina volumétrica", k[0], k[1], "só na versão de PC" if basic else "raios de sol entre as copas")
+	if basic:
 		ssao.disabled = true
 		vol.disabled = true
 	k = _key("glow")
