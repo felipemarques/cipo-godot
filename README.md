@@ -193,6 +193,7 @@ python3 tools/serve_web.py 8060
   - não há exposição automática: no lugar dela, uma exposição fixa (`Game → Web → Web Exposure` e `Web Ambient` no Inspector);
   - o céu físico vira o céu procedural do Godot, porque o físico sai cinza e não ilumina a cena nesse renderizador.
 - O som é gerado sem thread e leva menos de 1 s.
+- O som é misturado pelo próprio Godot (`audio/general/default_playback_type.web = Stream`). No modo padrão da web ("Sample"), cada som toca direto pelo navegador, e os canais que o jogo cria na hora (mata, pássaros, vento) não existem para ele: o resultado era silêncio.
 - O mundo leva uns 10 s para ser gerado no navegador (no PC são 2,5 s).
 - Tamanho: o jogo em si ocupa 380 KB; o motor do Godot em WebAssembly, 38 MB (uns 9 MB pela rede, se o servidor comprimir).
 - Para publicar: a pasta `build/web` pode ir para o itch.io (aceita projetos Godot direto) ou para qualquer hospedagem de arquivos estáticos, como GitHub Pages ou Netlify.
