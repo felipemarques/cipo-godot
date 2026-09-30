@@ -529,6 +529,11 @@ func _setup_input() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look_acc += event.relative
+	elif event is InputEventMouseMotion and event.button_mask != 0 and playing and not menu.visible \
+			and event.device != InputEvent.DEVICE_ID_EMULATION:
+		# a real mouse (not a finger) dragged with a button held: where the pointer cannot be locked, as
+		# in a tablet's browser, or in touch mode
+		look_acc += event.relative
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom_acc -= 120.0

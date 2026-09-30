@@ -197,7 +197,8 @@ python3 tools/serve_web.py 8060
   - a cor e o brilho foram acertados comparando as mesmas vistas com o renderizador Mobile, o do APK (`tests/shots.tscn -- --look`, rodado com `--rendering-method mobile` e `--rendering-method gl_compatibility`); os ajustes ficam em `Game → Web` no Inspector (exposição, luz do céu, saturação);
   - não há oclusão pelo relevo (o Godot da web não tem).
 - O som é gerado sem thread e leva menos de 1 s.
-- O som é misturado pelo próprio Godot (`audio/general/default_playback_type.web = Stream`). No modo padrão da web ("Sample"), cada som toca direto pelo navegador, e os canais que o jogo cria na hora (mata, pássaros, vento) não existem para ele: o resultado era silêncio.
+- O som toca pelo próprio navegador (o modo "Sample" do Godot), fora do ciclo do jogo: não engasga quando o fps cai, como acontecia no tablet quando o Godot misturava o som a cada quadro. Para isso os canais de som (Mata, Aves, Ar) ficam em `default_bus_layout.tres`: o navegador só conhece os canais que existem desde o início. No navegador não há eco nem o filtro do vento.
+- Com mouse, arrastar com o botão apertado gira a câmera. Serve para quando o navegador não prende o ponteiro, como no tablet.
 - O mundo leva uns 10 s para ser gerado no navegador (no PC são 2,5 s).
 - Tamanho: o jogo em si ocupa 380 KB; o motor do Godot em WebAssembly, 38 MB (uns 9 MB pela rede, se o servidor comprimir).
 - Para publicar: a pasta `build/web` pode ir para o itch.io (aceita projetos Godot direto) ou para qualquer hospedagem de arquivos estáticos, como GitHub Pages ou Netlify.
