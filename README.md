@@ -1,23 +1,40 @@
-# Cipó Livre (Godot)
+# Cipó Livre
 
-Porte para o Godot 4.7 do jogo web em `../web/cipo-jogo`: um caçador indígena que anda pela floresta, agarra cipós, balança, solta, dá mortais e mergulha no igarapé.
+Um caçador indígena de cipó em cipó sobre um igarapé. Jogo 3D feito em **Godot 4.7**: agarre os cipós, balance, solte, dê mortais e mergulhe no rio, no meio de uma floresta com casas na árvore e outros indígenas.
 
-Tudo é gerado por código, sem nenhum asset externo: o terreno com o rio, a floresta, as folhas, o caçador pintado de jenipapo e urucum e o cocar.
+Tudo é gerado por código, sem nenhum asset externo: o terreno com o rio, a floresta, as folhas, o caçador pintado de jenipapo e urucum, o cocar e até o som da mata. Roda no PC, no Android e no navegador.
 
-## Rodar
+![Tela inicial](docs/screenshots/01-tela-inicial.jpg)
+
+## Capturas de tela
+
+| | |
+|---|---|
+| ![O caçador no começo, na floresta](docs/screenshots/02-inicio-na-floresta.jpg) | ![Câmera livre entre as árvores](docs/screenshots/03-camera-livre.jpg) |
+| *O caçador no começo, na floresta* | *Câmera livre entre as árvores* |
+| ![Perto de um cipó, a tecla E agarra](docs/screenshots/04-agarrar-cipo.jpg) | ![Menu: jogo, luz, qualidade e controles](docs/screenshots/05-menu.jpg) |
+| *Perto de um cipó, a tecla E agarra* | *Menu: jogo, luz, qualidade e controles* |
+
+*As capturas foram feitas na versão web (renderizador Compatibility, WebGL2) rodando por software, sem placa de vídeo: por isso o HUD mostra 1 fps e resolução reduzida. No PC, com o renderizador Forward+, o jogo roda fluido e ainda tem neblina volumétrica, SSAO e exposição automática.*
+
+## Início rápido
+
+Precisa do [Godot 4.7](https://godotengine.org/download) (o projeto foi feito no 4.7.2):
 
 ```bash
-~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 --path /mnt/MyDocuments/WORKSPACES/GAMES/cipo/godot
+git clone git@github.com:felipemarques/cipo-godot.git
+cd cipo-godot
+godot --path .
 ```
 
-Para abrir no editor, acrescente `-e`. Para testar o perfil de celular no PC, acrescente `-- --mobile` no fim.
+Para abrir no editor, acrescente `-e`. Para testar o perfil de celular no PC, acrescente `-- --mobile` no fim. Os controles estão na seção [Controles](#controles).
 
 ## Editando no Godot
 
 Para abrir no editor:
 
 ```bash
-~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 -e --path /mnt/MyDocuments/WORKSPACES/GAMES/cipo/godot
+godot -e --path .
 ```
 
 Abra o `main.tscn`. O mundo é gerado por código, mas também dentro do editor: depois de uns segundos, a janela 3D mostra o terreno, o rio, a floresta, as casas, os cipós e o caçador parado no ponto de partida.
@@ -165,7 +182,7 @@ A densidade da floresta muda sem recarregar. Cada árvore tem um sorteio fixo e 
 Já está configurado: os modelos de exportação do Godot estão em `~/.local/share/godot/export_templates/4.7.2.stable` (só os de Android), o SDK em `~/Android/Sdk` e o Java e a chave de depuração vêm do Android Studio. Para gerar o APK:
 
 ```bash
-~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-debug "Android" build/cipo-livre.apk
+godot --headless --path . --export-debug "Android" build/cipo-livre.apk
 ```
 
 - O APK sai em `build/cipo-livre.apk` (ARM64, Android 7 ou mais novo, assinado com a chave de depuração).
@@ -179,14 +196,14 @@ Para publicar na Play Store falta uma chave de release própria e o formato AAB 
 O mesmo projeto também é exportado para a web, sem threads, para rodar em qualquer servidor comum:
 
 ```bash
-~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release "Web" build/web/index.html
+godot --headless --path . --export-release "Web" build/web/index.html
 python3 tools/serve_web.py 8060
 ```
 
 `tools/serve_web.py` serve por **HTTPS** na rede local: fora do localhost, o navegador só roda jogos Godot em "contexto seguro".
 - Na primeira vez ele cria um certificado próprio para os endereços desta máquina (`build/cert`).
 - Cada navegador avisa uma vez que o certificado não é reconhecido: "Avançado → Continuar".
-- Ele mostra os endereços ao iniciar, por exemplo `https://192.168.1.146:8060/`.
+- Ele mostra os endereços ao iniciar, por exemplo `https://192.168.0.10:8060/`.
 - Se houver um `cipo-livre.apk` dentro de `build/web`, ele também pode ser baixado no celular por esse endereço.
 
 - No navegador o Godot usa o renderizador Compatibility (WebGL2). Por isso:
@@ -206,7 +223,7 @@ python3 tools/serve_web.py 8060
 ## Testes
 
 ```bash
-G=~/Programs/godot/Godot_v4.7.2-stable_linux.x86_64
+G=godot
 $G --headless --path . -s tests/logic.gd -- --defaults
 $G --path . tests/shots.tscn -- /tmp/shots --defaults
 $G --path . tests/shots.tscn -- /tmp/shots --defaults --menu
