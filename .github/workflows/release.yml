@@ -154,8 +154,9 @@ jobs:
             echo "::error::Release $GITHUB_REF_NAME already exists. Delete it first to publish a new build."
             exit 1
           fi
+          cp icon.png dist/cipo-livre-icon.png
           cd dist
-          sha256sum "$APK" > SHA256SUMS
+          sha256sum "$APK" cipo-livre-icon.png > SHA256SUMS
           cat SHA256SUMS
           {
             echo "APK Android de Cipó Livre $VERSION (ARM64 e x86_64, Android 7 ou mais novo)."
@@ -165,5 +166,5 @@ jobs:
             cat SHA256SUMS
             echo '```'
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" "$APK" SHA256SUMS --verify-tag \
+          gh release create "$GITHUB_REF_NAME" "$APK" cipo-livre-icon.png SHA256SUMS --verify-tag \
             --title "Cipó Livre $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
