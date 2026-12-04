@@ -185,11 +185,13 @@ Já está configurado: os modelos de exportação do Godot estão em `~/.local/s
 godot --headless --path . --export-debug "Android" build/cipo-livre.apk
 ```
 
-- O APK sai em `build/cipo-livre.apk` (ARM64, Android 7 ou mais novo, assinado com a chave de depuração).
+- O APK sai em `build/cipo-livre.apk` (ARM64 e x86_64, Android 7 ou mais novo, assinado com a chave de depuração).
 - A predefinição "Android emulador" gera uma versão x86_64 para o emulador do Android Studio. O emulador sem janela não mostra a imagem do Vulkan; ele serve só para ver se o jogo abre sem erros.
 - No celular o Godot usa o renderizador Mobile (Vulkan). Nele não existem FSR, TAA, SSAO nem neblina volumétrica; o menu esconde essas opções.
 
-Para publicar na Play Store falta uma chave de release própria e o formato AAB (`gradle_build/export_format`).
+Cada tag `vX.Y.Z` enviada ao GitHub gera o APK de release assinado (`cipo-livre-X.Y.Z.apk`, ARM64 e x86_64) e o publica em [Releases](https://github.com/felipemarques/cipo-godot/releases) com um `SHA256SUMS` (`.github/workflows/release.yml`). A tag precisa ser igual à versão da predefinição "Android".
+
+Para publicar na Play Store falta o formato AAB (`gradle_build/export_format`).
 
 ## Web (navegador)
 
@@ -253,3 +255,7 @@ Técnicas usadas:
 - As folhas que descem o rio.
 - Parte dos respingos, como o spray e as gotas que escorrem do corpo.
 - O personagem com esqueleto e animações de mocap (Meshy + Mixamo). O caçador procedural é provisório.
+
+## Licença
+
+Cipó Livre é software livre sob a [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).

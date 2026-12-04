@@ -1,0 +1,169 @@
+# Builds the signed Android APK and publishes it as a GitHub release.
+#
+# Runs when a tag such as v0.1.1 is pushed. The tag must match version/name
+# in the "Android" export preset. The APK is signed with the release key
+# stored in the repository secrets:
+#   ANDROID_KEYSTORE_BASE64    the PKCS12 keystore file, base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD  its password (Godot uses it for the key too)
+#   ANDROID_KEY_ALIAS          the key's alias inside the keystore
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: '4.7.2'
+  # SHA-512 from the official SHA512-SUMS.txt of godotengine/godot-builds 4.7.2-stable.
+  GODOT_EDITOR_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+  GODOT_TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
+  BUILD_TOOLS: '36.0.0'
+  PACKAGE: br.com.felipemarques.cipolivre
+
+jobs:
+  android:
+    name: Signed Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Match the tag to the Android preset's version
+        id: version
+        run: |
+          set -euo pipefail
+          read -r name code < <(python3 - <<'EOF'
+          import configparser
+          cfg = configparser.ConfigParser(interpolation=None, strict=False)
+          cfg.optionxform = str
+          cfg.read("export_presets.cfg", encoding="utf-8")
+          preset = next(s for s in cfg.sections() if cfg[s].get("name") == '"Android"')
+          options = cfg[preset + ".options"]
+          for abi in ("arm64-v8a", "x86_64"):
+              assert options[f"architectures/{abi}"] == "true", f"{abi} is not enabled in the Android preset"
+          print(options["version/name"].strip('"'), options["version/code"])
+          EOF
+          )
+          if [[ "$GITHUB_REF_NAME" != "v$name" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version/name $name in the Android preset."
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "apk=cipo-livre-$name.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Download and check the official Godot editor and Android templates
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION-stable"
+          editor="Godot_v$GODOT_VERSION-stable_linux.x86_64"
+          dir="$RUNNER_TEMP/godot"
+          mkdir -p "$dir"
+          cd "$dir"
+          curl -fsSL --retry 3 -o editor.zip "$base/$editor.zip"
+          curl -fsSL --retry 3 -o templates.tpz "$base/Godot_v$GODOT_VERSION-stable_export_templates.tpz"
+          echo "$GODOT_EDITOR_SHA512  editor.zip" | sha512sum -c -
+          echo "$GODOT_TEMPLATES_SHA512  templates.tpz" | sha512sum -c -
+          unzip -q editor.zip "$editor"
+          chmod +x "$editor"
+          # Self-contained mode: settings and templates live next to the editor.
+          touch _sc_
+          templates="editor_data/export_templates/$GODOT_VERSION.stable"
+          mkdir -p "$templates"
+          unzip -q -j templates.tpz templates/android_release.apk templates/android_debug.apk templates/version.txt -d "$templates"
+          grep -qx "$GODOT_VERSION.stable" "$templates/version.txt"
+          rm editor.zip templates.tpz
+          echo "GODOT=$dir/$editor" >> "$GITHUB_ENV"
+
+      - name: Set up Java 17 and the Android build tools
+        run: |
+          set -euo pipefail
+          # Godot reads JAVA_HOME and ANDROID_HOME on its first start.
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$BUILD_TOOLS" platform-tools > /dev/null
+
+      - name: Import the project
+        run: |
+          set -euo pipefail
+          "$GODOT" --headless --path . --import
+
+      - name: Export and sign the release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" ]]; then
+            echo "::error::The release key is missing from the repository secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS)."
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          base64 -d <<< "$ANDROID_KEYSTORE_BASE64" > "$keystore"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$keystore"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$ANDROID_KEY_ALIAS"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          mkdir -p dist
+          "$GODOT" --headless --path . --export-release "Android" "$PWD/dist/$APK"
+          # apksigner also writes a v4 signature file; the release carries only the APK.
+          rm -f "dist/$APK.idsig"
+          test -s "dist/$APK"
+
+      - name: Check the APK
+        env:
+          APK: dist/${{ steps.version.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          "$tools/aapt2" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -E "^(package|minSdkVersion|targetSdkVersion|native-code):" "$RUNNER_TEMP/badging.txt"
+          grep -q "^package: name='$PACKAGE' versionCode='$CODE' versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+          grep -qx "native-code: 'arm64-v8a' 'x86_64'" "$RUNNER_TEMP/badging.txt"
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > "$RUNNER_TEMP/manifest.txt"
+          if grep -q debuggable "$RUNNER_TEMP/manifest.txt"; then
+            echo "::error::The APK is debuggable."
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "$APK"
+          "$tools/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::The APK is signed with a debug key."
+            exit 1
+          fi
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.version.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "::error::Release $GITHUB_REF_NAME already exists. Delete it first to publish a new build."
+            exit 1
+          fi
+          cd dist
+          sha256sum "$APK" > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "APK Android de Cipó Livre $VERSION (ARM64 e x86_64, Android 7 ou mais novo)."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "$APK" SHA256SUMS --verify-tag \
+            --title "Cipó Livre $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
